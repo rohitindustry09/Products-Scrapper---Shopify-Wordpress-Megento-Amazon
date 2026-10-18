@@ -1,0 +1,9 @@
+node_modules/
+output/
+.claude/
+*.log
+_*.txt
+_*.py
+_*.mjs
+.env
+.env.*

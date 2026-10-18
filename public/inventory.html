@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exact Inventory — Store Scraper</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<script src="theme-init.js"></script>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <nav class="nav" aria-label="Main">
+    <a class="nav__brand" href="/"><span class="nav__mark" aria-hidden="true">&#9670;</span><span class="nav__name">Store Scraper</span></a>
+    <div class="nav__pages">
+      <a class="nav__link" href="/"><span class="nav__icon" aria-hidden="true">&#9636;</span><span class="nav__label">Product Scraper</span></a>
+      <a class="nav__link is-current" href="/inventory.html" aria-current="page"><span class="nav__icon" aria-hidden="true">&#9672;</span><span class="nav__label">Exact Inventory</span></a>
+    </div>
+    <div class="nav__tools">
+      <button type="button" class="nav__link" id="appearance-btn"><span class="nav__icon" aria-hidden="true">&#9680;</span><span class="nav__label">Appearance</span></button>
+    </div>
+  </nav>
+
+  <main id="main" class="page">
+    <div class="bento">
+      <header class="tile tile--hero span-12">
+        <div>
+          <h1 data-text-reveal>Exact Inventory</h1>
+          <p>Per-variant stock quantities from a Shopify store, and exactly which products have a number and why.</p>
+        </div>
+      </header>
+
+      <!-- ACTIVE RUN (emphasis tile: colours inverted) -->
+      <section class="tile tile--invert is-main span-12" id="job-header" hidden>
+        <div class="job__head">
+          <div>
+            <h2 id="job-title">&mdash;</h2>
+            <p class="job__status"><span class="spinner" aria-hidden="true"></span><span id="job-status" role="status">&mdash;</span></p>
+          </div>
+          <div class="export-group">
+            <button type="button" class="btn btn--danger" id="cancel-btn" hidden>Cancel</button>
+            <button type="button" class="btn btn--primary" id="resume-btn" hidden>Resume</button>
+            <a class="btn btn--primary" id="export-btn" hidden>Export CSV</a>
+          </div>
+        </div>
+        <div class="stats">
+          <div class="stat"><span id="stat-products">0</span><label>products</label></div>
+          <div class="stat"><span id="stat-exact">0</span><label>exact qty</label></div>
+          <div class="stat"><span id="stat-none">0</span><label>no count</label></div>
+        </div>
+        <div class="progress-bar" id="progress-wrap" hidden><div class="progress-bar__fill" id="progress-fill"></div></div>
+      </section>
+
+      <!-- RUN -->
+      <section class="tile tile--run span-5">
+        <h2 class="tile__title">Run extraction</h2>
+        <label class="field">
+          <span class="field__label">Shopify store URL</span>
+          <input type="text" id="store-url" placeholder="https://bhunes.com" value="">
+        </label>
+        <label class="field">
+          <span class="field__label">Workers <em>(parallel lookups, 1&ndash;40)</em></span>
+          <input type="number" id="workers" min="1" max="40" value="20" inputmode="numeric">
+        </label>
+        <div class="panel__actions">
+          <button class="btn btn--primary" id="run-btn">Extract inventory</button>
+        </div>
+        <p class="probe-result" id="run-error"></p>
+      </section>
+
+      <!-- WHAT THIS DOES (hidden once a run starts) -->
+      <section class="tile span-7" id="empty-state">
+        <h2 class="tile__title">What this page does</h2>
+        <ul class="inv-features">
+          <li><strong>Asks the Storefront API</strong> for <code>quantityAvailable</code> &mdash; exact counts, in bulk (250 products/request)</li>
+          <li><strong>Detects the store's permission</strong> via the <code>unauthenticated_read_product_inventory</code> scope</li>
+          <li><strong>Falls back per product</strong> to the store's own low-stock display, only where a count is still missing</li>
+          <li><strong>Handles rate limits</strong> by waiting out Shopify's stated <code>Retry-After</code>, then resuming automatically</li>
+          <li><strong>Exports CSV</strong> with one row per variant</li>
+        </ul>
+      </section>
+
+      <section class="tile span-4" id="source-panel" hidden>
+        <h2 class="tile__title">Inventory source</h2>
+        <div class="inv-source" id="source-card"></div>
+      </section>
+
+      <section class="tile span-4" id="coverage-panel" hidden>
+        <h2 class="tile__title">Coverage</h2>
+        <div class="inv-coverage">
+          <div class="inv-coverage__row">
+            <span class="inv-dot inv-dot--exact"></span>
+            <span>Exact quantity</span>
+            <strong id="cov-exact">0</strong>
+          </div>
+          <div class="inv-coverage__row">
+            <span class="inv-dot inv-dot--none"></span>
+            <span>No count published</span>
+            <strong id="cov-none">0</strong>
+          </div>
+          <div class="inv-coverage__bar"><div id="cov-bar"></div></div>
+          <p class="inv-coverage__note" id="cov-note"></p>
+        </div>
+      </section>
+
+      <!-- RESULTS -->
+      <section class="tile is-main span-12" id="results" hidden>
+        <div class="inv-toolbar">
+          <div class="inv-filter" role="group" aria-label="Filter variants">
+            <button class="is-active" data-filter="all">All</button>
+            <button data-filter="exact">With exact qty</button>
+            <button data-filter="none">No count</button>
+          </div>
+          <div class="pager" id="pager"></div>
+        </div>
+        <div class="inv-table-wrap">
+          <table class="inv-table">
+            <thead>
+              <tr><th>Product</th><th>SKU</th><th>Price</th><th>Status</th><th class="num">Quantity</th><th>Source</th></tr>
+            </thead>
+            <tbody id="rows" data-list></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- RUN HISTORY -->
+      <section class="tile span-12 history">
+        <div class="history__head">
+          <h2>Recent runs</h2>
+          <button type="button" class="btn btn--danger btn--small" id="history-delete-all" hidden>Delete all</button>
+        </div>
+        <div id="history" class="inv-history" data-list></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- RATE LIMIT DIALOG -->
+  <div class="inv-modal-backdrop" id="rate-modal" data-dialog role="dialog" aria-modal="true" aria-labelledby="rate-title" hidden>
+    <div class="inv-modal">
+      <div class="inv-modal__icon" aria-hidden="true">&#9203;</div>
+      <h2 id="rate-title">Rate limit exceeded</h2>
+      <p>Shopify is throttling requests. Waiting the interval Shopify asked for, then resuming automatically &mdash; nothing is lost.</p>
+      <div class="inv-countdown"><span id="countdown">0</span><small>seconds until retry</small></div>
+      <p class="inv-modal__meta" id="rate-meta"></p>
+      <p class="inv-modal__esc">Press Esc to hide this &mdash; the run keeps going.</p>
+    </div>
+  </div>
+
+  <script src="ui.js"></script>
+  <script src="inventory.js"></script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "name": "blesskin-product-scraper",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Scrapes WooCommerce product data from blesskin.in category pages",
+  "scripts": {
+    "start": "node src/index.js",
+    "scrape": "node src/index.js",
+    "shopify-export": "node src/shopify-export.js",
+    "dashboard": "node server/app.js",
+    "inventory-crawl": "node src/shopify-inventory-crawler/cli.js"
+  },
+  "dependencies": {
+    "archiver": "^7.0.1",
+    "cheerio": "^1.0.0",
+    "express": "^4.19.2"
+  }
+}

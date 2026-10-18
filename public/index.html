@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Store Scraper — Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<script src="theme-init.js"></script>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <nav class="nav" aria-label="Main">
+    <a class="nav__brand" href="/"><span class="nav__mark" aria-hidden="true">&#9670;</span><span class="nav__name">Store Scraper</span></a>
+    <div class="nav__pages">
+      <a class="nav__link is-current" href="/" aria-current="page"><span class="nav__icon" aria-hidden="true">&#9636;</span><span class="nav__label">Product Scraper</span></a>
+      <a class="nav__link" href="/inventory.html"><span class="nav__icon" aria-hidden="true">&#9672;</span><span class="nav__label">Exact Inventory</span></a>
+    </div>
+    <div class="nav__tools">
+      <button type="button" class="nav__link" id="appearance-btn"><span class="nav__icon" aria-hidden="true">&#9680;</span><span class="nav__label">Appearance</span></button>
+    </div>
+  </nav>
+
+  <main id="main" class="page">
+    <div class="bento">
+      <header class="tile tile--hero span-12">
+        <div>
+          <h1 data-text-reveal>Store Scraper</h1>
+          <p>Pull every product &mdash; name, price, images, SKU and custom spec fields &mdash; from Shopify, WordPress, Magento or Amazon.</p>
+        </div>
+      </header>
+
+      <!-- SHOPIFY PANEL -->
+      <section class="tile panel panel--shopify span-4" data-platform="shopify">
+        <div class="panel__head">
+          <span class="panel__badge">Shopify</span>
+          <h2>Scrape a Shopify store</h2>
+          <p>Uses the store's public <code>/products.json</code> storefront API for structured data, plus the live page for custom spec fields and videos.</p>
+        </div>
+
+        <form class="panel__form" data-scrape-form>
+          <div class="mode-toggle" data-mode-toggle>
+            <button type="button" class="mode-toggle__opt is-active" data-mode="url">Specific collection URL</button>
+            <button type="button" class="mode-toggle__opt" data-mode="store">Entire store</button>
+          </div>
+
+          <label class="field">
+            <span class="field__label" data-url-label>Collection URL</span>
+            <input type="text" name="url" placeholder="https://bhunes.com/collections/brass-pooja-articles" required>
+          </label>
+
+          <label class="field">
+            <span class="field__label">Custom data fields to capture <em>(one per line — leave blank to capture everything found)</em></span>
+            <textarea name="customFields" rows="4" placeholder="Dimension&#10;Package Contents&#10;Material&#10;Weight"></textarea>
+          </label>
+
+          <label class="field">
+            <span class="field__label">Custom field container classes <em>(optional — class name(s) of the block to read every &lt;li&gt; from, e.g. when fields are missing)</em></span>
+            <textarea name="containerClasses" rows="2" placeholder="internal-features-list"></textarea>
+          </label>
+
+          <label class="field field--workers">
+            <span class="field__label">Workers <em>(parallel requests, 1&ndash;40. More is faster but the store may rate-limit you; lower it if you see 429 errors)</em></span>
+            <input type="number" name="workers" min="1" max="40" value="20" inputmode="numeric">
+          </label>
+
+          <label class="checkbox-field">
+            <input type="checkbox" name="useCache" checked>
+            <span>Use cached results if available <em>(skip re-scraping if this exact URL was already scraped successfully — untick to always fetch fresh data)</em></span>
+          </label>
+
+          <div class="panel__actions">
+            <button type="button" class="btn btn--ghost" data-probe-btn>Test URL</button>
+            <button type="submit" class="btn btn--primary">Start scraping</button>
+          </div>
+          <p class="probe-result" data-probe-result></p>
+          <div class="cache-banner" data-cache-banner hidden>
+            <span data-cache-banner-text></span>
+            <div class="cache-banner__actions">
+              <button type="button" class="btn btn--ghost btn--small" data-cache-load-btn>Load cached results</button>
+              <button type="button" class="btn btn--ghost btn--small" data-cache-dismiss-btn>Re-scrape instead</button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <!-- WORDPRESS PANEL -->
+      <section class="tile panel panel--wordpress span-4" data-platform="wordpress">
+        <div class="panel__head">
+          <span class="panel__badge">WordPress</span>
+          <h2>Scrape a WooCommerce store</h2>
+          <p>Tries the WooCommerce REST API first for a full-store list, and falls back to crawling the category/shop archive page.</p>
+        </div>
+
+        <form class="panel__form" data-scrape-form>
+          <div class="mode-toggle" data-mode-toggle>
+            <button type="button" class="mode-toggle__opt is-active" data-mode="url">Specific category / shop URL</button>
+            <button type="button" class="mode-toggle__opt" data-mode="store">Entire store</button>
+          </div>
+
+          <label class="field">
+            <span class="field__label" data-url-label>Category or shop URL</span>
+            <input type="text" name="url" placeholder="https://blesskin.in/product-category/combo/" required>
+          </label>
+
+          <label class="field">
+            <span class="field__label">Custom data fields to capture <em>(one per line — leave blank to capture everything found)</em></span>
+            <textarea name="customFields" rows="4" placeholder="Dimension&#10;Material&#10;Weight"></textarea>
+          </label>
+
+          <label class="field">
+            <span class="field__label">Custom field container classes <em>(optional — class name(s) of the block to read every &lt;li&gt; from, e.g. when fields are missing)</em></span>
+            <textarea name="containerClasses" rows="2" placeholder="internal-features-list"></textarea>
+          </label>
+
+          <label class="checkbox-field">
+            <input type="checkbox" name="allowInsecureTls">
+            <span>Ignore invalid SSL certificate <em>(only for a site you're already sure is legitimate but has a broken/mismatched cert — e.g. shared-hosting AutoSSL serving the wrong domain's certificate. Skips certificate validation for this scrape only.)</em></span>
+          </label>
+
+          <label class="field field--workers">
+            <span class="field__label">Workers <em>(parallel requests, 1&ndash;40. More is faster but the store may rate-limit you; lower it if you see 429 errors)</em></span>
+            <input type="number" name="workers" min="1" max="40" value="20" inputmode="numeric">
+          </label>
+
+          <label class="checkbox-field">
+            <input type="checkbox" name="useCache" checked>
+            <span>Use cached results if available <em>(skip re-scraping if this exact URL was already scraped successfully — untick to always fetch fresh data)</em></span>
+          </label>
+
+          <div class="panel__actions">
+            <button type="button" class="btn btn--ghost" data-probe-btn>Test URL</button>
+            <button type="submit" class="btn btn--primary">Start scraping</button>
+          </div>
+          <p class="probe-result" data-probe-result></p>
+          <div class="cache-banner" data-cache-banner hidden>
+            <span data-cache-banner-text></span>
+            <div class="cache-banner__actions">
+              <button type="button" class="btn btn--ghost btn--small" data-cache-load-btn>Load cached results</button>
+              <button type="button" class="btn btn--ghost btn--small" data-cache-dismiss-btn>Re-scrape instead</button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <!-- MAGENTO PANEL -->
+      <section class="tile panel panel--magento span-4" data-platform="magento">
+        <div class="panel__head">
+          <span class="panel__badge">Magento</span>
+          <h2>Scrape a Magento store</h2>
+          <p>Uses the store's public <code>/graphql</code> storefront API — the same one its own frontend uses — for structured data in bulk, no per-product page fetch needed unless you ask for a custom container class.</p>
+        </div>
+
+        <form class="panel__form" data-scrape-form>
+          <div class="mode-toggle" data-mode-toggle>
+            <button type="button" class="mode-toggle__opt is-active" data-mode="url">Specific category URL</button>
+            <button type="button" class="mode-toggle__opt" data-mode="store">Entire store</button>
+          </div>
+
+          <label class="field">
+            <span class="field__label" data-url-label>Category URL</span>
+            <input type="text" name="url" placeholder="https://www.dsc-cricket.com/gear/cricket-bats/english-willow.html" required>
+          </label>
+
+          <label class="field">
+            <span class="field__label">Custom data fields to capture <em>(one per line — leave blank to capture everything found)</em></span>
+            <textarea name="customFields" rows="4" placeholder="Weight&#10;Handle"></textarea>
+          </label>
+
+          <label class="field">
+            <span class="field__label">Custom field container classes <em>(optional — class name(s) of the block to read every &lt;li&gt; from, e.g. when fields are missing)</em></span>
+            <textarea name="containerClasses" rows="2" placeholder="product-attributes"></textarea>
+          </label>
+
+          <label class="field field--workers">
+            <span class="field__label">Workers <em>(parallel requests, 1&ndash;40. More is faster but the store may rate-limit you; lower it if you see 429 errors)</em></span>
+            <input type="number" name="workers" min="1" max="40" value="20" inputmode="numeric">
+          </label>
+
+          <label class="checkbox-field">
+            <input type="checkbox" name="useCache" checked>
+            <span>Use cached results if available <em>(skip re-scraping if this exact URL was already scraped successfully — untick to always fetch fresh data)</em></span>
+          </label>
+
+          <div class="panel__actions">
+            <button type="button" class="btn btn--ghost" data-probe-btn>Test URL</button>
+            <button type="submit" class="btn btn--primary">Start scraping</button>
+          </div>
+          <p class="probe-result" data-probe-result></p>
+          <div class="cache-banner" data-cache-banner hidden>
+            <span data-cache-banner-text></span>
+            <div class="cache-banner__actions">
+              <button type="button" class="btn btn--ghost btn--small" data-cache-load-btn>Load cached results</button>
+              <button type="button" class="btn btn--ghost btn--small" data-cache-dismiss-btn>Re-scrape instead</button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <!-- AMAZON PANEL -->
+      <section class="tile panel panel--amazon span-12" data-amazon-panel>
+        <div class="panel__head">
+          <span class="panel__badge">Amazon</span>
+          <h2>Scrape Amazon by keyword</h2>
+          <p>Searches Amazon like a shopper would and reads the result pages &mdash; no API key. Slow and polite by design: if Amazon shows a robot check, the run stops, keeps what it collected, and can be resumed later.</p>
+        </div>
+
+        <form class="panel__form form-2col" data-amazon-form>
+          <label class="field full">
+            <span class="field__label">Categories / keywords <em>(separate with commas or new lines &mdash; you can also paste an Amazon search URL)</em></span>
+            <textarea name="keywords" rows="3" placeholder="keyboard Prodot, mouse HP, gaming headset" required></textarea>
+            <small class="field__hint">Add a brand after the category to keep <b>only that brand</b>: <code>keyboard Prodot</code>, <code>mouse HP</code>. For a brand with several words, separate with a bar: <code>keyboard | Logitech G</code>. No brand = every brand.</small>
+          </label>
+
+          <label class="field">
+            <span class="field__label">Amazon site <em>(optional &mdash; defaults to amazon.in)</em></span>
+            <input type="text" name="url" placeholder="https://www.amazon.in">
+          </label>
+
+          <label class="field field--workers">
+            <span class="field__label">Result pages per keyword <em>(1&ndash;7, about 16&ndash;24 products per page)</em></span>
+            <input type="number" name="maxPages" min="1" max="7" value="3" inputmode="numeric">
+          </label>
+
+          <label class="checkbox-field">
+            <input type="checkbox" name="fetchDetails">
+            <span>Also open every product page <em>(adds description, all images, brand and spec table &mdash; needed for a full Shopify import, but much slower and more likely to get blocked)</em></span>
+          </label>
+
+          <label class="checkbox-field">
+            <input type="checkbox" name="fresh">
+            <span>Fetch fresh data <em>(ignore anything saved from earlier Amazon runs &mdash; use this to pick up new prices and stock. Untick to reuse results from the last 12 hours and make fewer requests)</em></span>
+          </label>
+
+          <label class="field field--workers">
+            <span class="field__label">Workers <em>(only used when opening product pages; 1&ndash;4, keep it low so Amazon doesn't block you)</em></span>
+            <input type="number" name="workers" min="1" max="4" value="2" inputmode="numeric">
+          </label>
+
+          <div class="panel__actions full">
+            <button type="submit" class="btn btn--primary">Start scraping</button>
+          </div>
+          <p class="probe-result full" data-amazon-result></p>
+        </form>
+      </section>
+
+      <!-- ACTIVE JOB (emphasis tile: colours inverted) -->
+      <section class="tile tile--invert is-main span-12" id="job-panel" hidden>
+        <div class="job__head">
+          <div>
+            <h2 id="job-title">&mdash;</h2>
+            <p class="job__status"><span class="spinner" aria-hidden="true"></span><span id="job-status" role="status">&mdash;</span></p>
+          </div>
+          <div class="export-group">
+            <button type="button" class="btn btn--danger" id="cancel-btn" hidden>Cancel</button>
+            <button type="button" class="btn btn--primary" id="resume-btn" hidden>Resume</button>
+            <a class="btn btn--primary" id="export-csv-btn" hidden>Export CSV</a>
+            <a class="btn btn--ghost" id="export-shopify-btn" hidden title="Shopify products_export format &mdash; Handle/Title/Body (HTML)/Tags/Image Src+Position/Variant Price+Compare At Price, plus one metafield column for every scraped custom field">Export as Shopify Import</a>
+            <a class="btn btn--ghost" id="export-media-btn" hidden title="ZIP of every product's images, one folder per product: site-domain/SKU/image files. Downloads every image server-side first, so large stores can take a while.">Export Media (ZIP)</a>
+          </div>
+        </div>
+        <div class="stats">
+          <div class="stat"><span id="job-scraped">0</span><label>scraped</label></div>
+          <button type="button" class="stat stat--warn stat--clickable" id="job-failed-btn" hidden>
+            <span id="job-failed">0</span><label>failed &mdash; view</label>
+          </button>
+          <div class="stat"><span id="job-total">0</span><label>found</label></div>
+        </div>
+        <p class="capped-warning" id="capped-warning" hidden></p>
+        <div class="progress-bar"><div class="progress-bar__fill" id="progress-fill"></div></div>
+      </section>
+
+      <section class="tile is-main span-12 failures" id="failures" hidden>
+        <div class="failures__head">
+          <h3>Failed products</h3>
+          <div class="failures__actions">
+            <button type="button" class="btn btn--primary btn--small" id="failures-retry">Retry Failed</button>
+            <button type="button" class="btn btn--ghost btn--small" id="failures-close">Close</button>
+          </div>
+        </div>
+        <div class="failures__list" id="failures-list"></div>
+      </section>
+
+      <section class="tile is-main span-12 results" id="results" hidden>
+        <div class="results__toolbar">
+          <div class="pager" id="pager"></div>
+        </div>
+        <div class="results__list" id="results-list" data-list></div>
+      </section>
+
+      <!-- JOB HISTORY -->
+      <section class="tile span-12 history">
+        <div class="history__head">
+          <h2>Recent jobs</h2>
+          <button type="button" class="btn btn--danger btn--small" id="history-delete-all" hidden>Delete all</button>
+        </div>
+        <div id="history-list" class="history__list" data-list></div>
+      </section>
+    </div>
+  </main>
+
+  <template id="product-row-template">
+    <article class="product-card">
+      <div class="product-card__media">
+        <img loading="lazy">
+        <span class="product-card__stock-badge"></span>
+        <span class="product-card__media-count"></span>
+      </div>
+      <div class="product-card__body">
+        <h4></h4>
+        <div class="product-card__price"></div>
+        <div class="product-card__meta"></div>
+        <div class="product-card__fields"></div>
+      </div>
+      <a class="product-card__link" target="_blank" rel="noopener">Open ↗</a>
+    </article>
+  </template>
+
+  <script src="ui.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
