@@ -127,7 +127,41 @@ async function runWithConcurrency(items, limit, worker) {
  * @param {object} job - a completed scrape job (job.products from any platform)
  * @param {import('express').Response} res
  */
-export function streamMediaZip(job, res) {
+/** The images a product contributes to the ZIP, in site order, de-duplicated, with Shopify-style cover images dropped. */
+export const imagesForExport = (product) => dropCoverImagesWithNumberedSiblings([...new Set(product.images ?? [])]);
+
+/** Highest image position across the job's products. The UI uses it to offer 1..N choices. */
+export const maxExportPositions = (job) => job.products.reduce((max, p) => Math.max(max, imagesForExport(p).length), 0);
+
+/**
+ * "all" (or nothing) -> null (every image). "1,3,5" -> Set {1,3,5}. Anything else -> 'invalid'.
+ * Positions are 1-based places in the product's image order, and become the file names.
+ */
+export function parsePositions(value) {
+  const text = String(value ?? 'all').trim().toLowerCase();
+  if (text === '' || text === 'all') return null;
+  const numbers = text.split(',').map((part) => Number(part.trim()));
+  if (numbers.some((n) => !Number.isInteger(n) || n < 1 || n > 1000)) return 'invalid';
+  return new Set(numbers);
+}
+
+/** One download task per selected image: `<site>/<SKU>/<position>.<ext>`. */
+export function planMediaTasks(job, positions = null) {
+  const siteFolder = deriveSiteFolder(job);
+  return job.products.flatMap((product, productIndex) => {
+    const skuFolder = deriveSkuFolder(product, productIndex);
+    return imagesForExport(product)
+      .map((imageUrl, index) => ({ imageUrl, position: index + 1, productIndex, product, skuFolder }))
+      .filter((image) => positions === null || positions.has(image.position))
+      .map((image) => ({
+        imageUrl: image.imageUrl,
+        entryPath: `${siteFolder}/${image.skuFolder}/${numberedImageFilename(image.imageUrl, image.position)}`,
+        productLabel: image.product.sku || image.product.name || `product ${image.productIndex + 1}`,
+      }));
+  });
+}
+
+export function streamMediaZip(job, res, positions = null) {
   activeExports.add(job.id);
   const releaseExportLock = () => activeExports.delete(job.id);
 
@@ -167,18 +201,7 @@ export function streamMediaZip(job, res) {
 
   archive.pipe(res);
 
-  const downloadTasks = job.products.flatMap((product, productIndex) => {
-    const skuFolder = deriveSkuFolder(product, productIndex);
-    // Files are named 1, 2, 3, ... in the order the images appear on the product page,
-    // each keeping its own extension (1.jpg, 2.png, ...). Shopify-style cover images that
-    // have numbered siblings are dropped first, so numbering stays consecutive.
-    const images = dropCoverImagesWithNumberedSiblings([...new Set(product.images ?? [])]);
-    return images.map((imageUrl, imagePosition) => ({
-      imageUrl,
-      entryPath: `${siteFolder}/${skuFolder}/${numberedImageFilename(imageUrl, imagePosition + 1)}`,
-      productLabel: product.sku || product.name || `product ${productIndex + 1}`,
-    }));
-  });
+  const downloadTasks = planMediaTasks(job, positions);
 
   const run = async () => {
     await runWithConcurrency(downloadTasks, IMAGE_CONCURRENCY, async (task) => {

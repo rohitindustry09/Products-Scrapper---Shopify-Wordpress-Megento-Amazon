@@ -182,7 +182,7 @@ function collectAllImageUrls(raw) {
  * request) unless containerClasses are given, in which case the live
  * product page is fetched once to scan those specific blocks too.
  */
-export async function assembleMagentoProduct(raw, origin, { containerClasses = [] } = {}) {
+export async function assembleMagentoProduct(raw, origin, { containerClasses = [], quick = false } = {}) {
   const productUrl = `${origin}/${raw.url_key}${raw.url_suffix || '.html'}`;
   const regularPrice = raw.price_range?.minimum_price?.regular_price?.value ?? null;
   const finalPrice = raw.price_range?.minimum_price?.final_price?.value ?? null;
@@ -190,10 +190,10 @@ export async function assembleMagentoProduct(raw, origin, { containerClasses = [
   const descriptionHtml = raw.description?.html ?? '';
   const $desc = cheerio.load(`<div id="__root">${descriptionHtml}${raw.short_description?.html ?? ''}</div>`);
 
-  let customFields = extractCustomFields($desc, { autoScopeSelectors: ['#__root'], containerClasses });
-  let videos = extractVideoUrls($desc, ['#__root']);
+  let customFields = quick ? [] : extractCustomFields($desc, { autoScopeSelectors: ['#__root'], containerClasses });
+  let videos = quick ? [] : extractVideoUrls($desc, ['#__root']);
 
-  if (containerClasses.length > 0) {
+  if (!quick && containerClasses.length > 0) {
     // The requested container class might live on the rendered page, not in
     // the GraphQL-supplied description — worth one extra fetch to check.
     const html = await fetchHtml(productUrl).catch(() => null);

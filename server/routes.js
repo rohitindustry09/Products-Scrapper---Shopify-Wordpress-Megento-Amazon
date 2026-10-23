@@ -3,7 +3,7 @@ import { createJob, getJob, listJobs, paginateResults, findCachedJob, clampWorke
 import { startJob } from './jobRunner.js';
 import { buildJobCsv } from './csvExport.js';
 import { buildShopifyImportCsv } from './shopifyImportCsv.js';
-import { streamMediaZip, isMediaExportInProgress } from './mediaExport.js';
+import { streamMediaZip, isMediaExportInProgress, parsePositions, planMediaTasks, maxExportPositions } from './mediaExport.js';
 import { probeShopifyStore, resolveStoreOrigin } from './engines/shopify.js';
 import { probeWooCommerceRestApi, resolveOrigin } from './engines/wordpress.js';
 import { probeIsMagento, resolveOrigin as magentoResolveOrigin } from './engines/magento.js';
@@ -52,7 +52,7 @@ function startAmazonScrape(_req, res, { url, keywords, maxPages, workers, fetchD
 }
 
 router.post('/scrape', (req, res) => {
-  const { platform, mode, url, customFields, containerClasses, allowInsecureTls, workers, keywords, maxPages, fetchDetails, fresh } = req.body ?? {};
+  const { platform, mode, url, customFields, containerClasses, allowInsecureTls, workers, keywords, maxPages, fetchDetails, fresh, quick } = req.body ?? {};
 
   if (platform === 'amazon') return startAmazonScrape(req, res, { url, keywords, maxPages, workers, fetchDetails, fresh });
 
@@ -76,6 +76,7 @@ router.post('/scrape', (req, res) => {
       containerClasses: parseClassList(containerClasses),
       allowInsecureTls: platform === 'wordpress' && allowInsecureTls === true,
       workers,
+      quick: quick === true,
     });
   } catch (error) {
     return res.status(400).json({ error: error.message });
@@ -108,6 +109,7 @@ const startRerun = (original) => {
     maxPages: original.maxPages,
     fetchDetails: original.fetchDetails,
     freshSince: original.freshSince,
+    quick: original.quick,
   });
   startJob(job);
   return job;
@@ -172,7 +174,7 @@ router.get('/jobs/cache-check', (req, res) => {
     return res.status(400).json({ error: 'platform, mode, and url query params are required.' });
   }
 
-  const cached = findCachedJob({ platform, mode, inputUrl: url });
+  const cached = findCachedJob({ platform, mode, inputUrl: url, quick: req.query.quick === '1' });
   if (!cached) return res.json({ cached: null });
 
   res.json({
@@ -190,7 +192,7 @@ router.get('/jobs/:id', (req, res) => {
   const job = getJob(req.params.id);
   if (!job) return res.status(404).json({ error: 'Job not found.' });
   const { products, failures, ...summary } = job;
-  res.json({ ...summary, failureCount: failures.length });
+  res.json({ ...summary, failureCount: failures.length, maxImages: maxExportPositions(job) });
 });
 
 router.get('/jobs/:id/results', (req, res) => {
@@ -245,9 +247,17 @@ router.get('/jobs/:id/export-media.zip', (req, res) => {
     return res.status(409).json({ error: 'A media export for this job is already in progress. Wait for it to finish before starting another.' });
   }
 
+  const positions = parsePositions(req.query.positions);
+  if (positions === 'invalid') {
+    return res.status(400).json({ error: 'positions must be "all" or a comma-separated list of image numbers, like 1,2,3.' });
+  }
+  if (planMediaTasks(job, positions).length === 0) {
+    return res.status(400).json({ error: 'None of the products has an image at those numbers.' });
+  }
+
   res.setHeader('Content-Type', 'application/zip');
   res.setHeader('Content-Disposition', `attachment; filename="media-${job.id}.zip"`);
-  streamMediaZip(job, res);
+  streamMediaZip(job, res, positions);
 });
 
 /** Tells the UI which products (if any) will have images trimmed to 250 for the Shopify import file. */

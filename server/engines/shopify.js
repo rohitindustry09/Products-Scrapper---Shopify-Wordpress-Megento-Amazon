@@ -27,36 +27,42 @@ export async function probeShopifyStore(origin) {
   return Array.isArray(data?.products);
 }
 
-async function collectHandlesFromEndpoint(buildPageUrl, onProgress) {
-  const handles = [];
+/**
+ * Pages through a public products.json endpoint (250 per request). Each page already carries the
+ * FULL product data, so `pick` decides what to keep: handles only for a full scrape, whole products
+ * for Quick mode, which then needs no per-product requests at all.
+ */
+async function collectFromEndpoint(buildPageUrl, onProgress, pick = (product) => product) {
+  const items = [];
   for (let page = 1; ; page += 1) {
     const data = await fetchJson(buildPageUrl(page));
     const products = data.products ?? [];
     if (products.length === 0) break;
 
-    handles.push(...products.map((p) => p.handle));
-    onProgress?.(handles.length);
+    items.push(...products.map(pick));
+    onProgress?.(items.length);
     if (products.length < PAGE_LIMIT) break;
     await sleep(REQUEST_GAP_MS);
   }
-  return handles;
+  return items;
 }
+
+const storePageUrl = (origin) => (page) => `${origin}/products.json?limit=${PAGE_LIMIT}&page=${page}`;
+const collectionPageUrl = (origin, handle) => (page) => `${origin}/collections/${handle}/products.json?limit=${PAGE_LIMIT}&page=${page}`;
 
 /** Every product handle in the whole store. */
-export function listStoreProductHandles(origin, onProgress) {
-  return collectHandlesFromEndpoint(
-    (page) => `${origin}/products.json?limit=${PAGE_LIMIT}&page=${page}`,
-    onProgress,
-  );
-}
+export const listStoreProductHandles = (origin, onProgress) =>
+  collectFromEndpoint(storePageUrl(origin), onProgress, (p) => p.handle);
 
 /** Every product handle in one collection (e.g. a category/collection page URL). */
-export function listCollectionProductHandles(origin, collectionHandle, onProgress) {
-  return collectHandlesFromEndpoint(
-    (page) => `${origin}/collections/${collectionHandle}/products.json?limit=${PAGE_LIMIT}&page=${page}`,
-    onProgress,
-  );
-}
+export const listCollectionProductHandles = (origin, collectionHandle, onProgress) =>
+  collectFromEndpoint(collectionPageUrl(origin, collectionHandle), onProgress, (p) => p.handle);
+
+/** Quick mode: whole products straight from the listing pages. */
+export const listStoreProducts = (origin, onProgress) =>
+  collectFromEndpoint(storePageUrl(origin), onProgress);
+export const listCollectionProducts = (origin, collectionHandle, onProgress) =>
+  collectFromEndpoint(collectionPageUrl(origin, collectionHandle), onProgress);
 
 const money = (value) => {
   const num = Number.parseFloat(value);
@@ -91,14 +97,9 @@ export function extractStockQuantityHint($) {
  * structured and reliable) with the rendered HTML page (custom feature
  * lists and embedded videos, which only exist in the theme's markup).
  */
-export async function scrapeShopifyProduct(origin, handle, { containerClasses = [] } = {}) {
-  const productUrl = `${origin}/products/${handle}`;
-  const [{ product }, html] = await Promise.all([
-    fetchJson(`${productUrl}.json`),
-    fetchHtml(productUrl),
-  ]);
-
-  const $ = cheerio.load(html);
+/** Turns a Shopify product JSON object into our product shape. `$` (the rendered page) is optional. */
+export function buildShopifyProduct(origin, product, { $ = null, containerClasses = [] } = {}) {
+  const productUrl = `${origin}/products/${product.handle}`;
   const variant = product.variants?.[0] ?? {};
   const price = money(variant.price);
   const compareAtPrice = money(variant.compare_at_price);
@@ -117,12 +118,23 @@ export async function scrapeShopifyProduct(origin, handle, { containerClasses = 
     sku: variant.sku || null,
     availability: variant.available === false ? 'Out of Stock' : 'In Stock',
     isOutOfStock: variant.available === false,
-    stockQuantity: variant.available === false ? 0 : extractStockQuantityHint($),
-    tags: product.tags ? product.tags.split(',').map((t) => t.trim()).filter(Boolean) : [],
+    stockQuantity: variant.available === false ? 0 : ($ ? extractStockQuantityHint($) : null),
+    tags: Array.isArray(product.tags) ? product.tags : (product.tags ? product.tags.split(',').map((t) => t.trim()).filter(Boolean) : []),
     productType: product.product_type || null,
     images: (product.images ?? []).map((img) => img.src),
-    videos: extractVideoUrls($, PRODUCT_SCOPE_SELECTORS),
-    customFields: extractCustomFields($, { autoScopeSelectors: PRODUCT_SCOPE_SELECTORS, containerClasses }),
+    videos: $ ? extractVideoUrls($, PRODUCT_SCOPE_SELECTORS) : [],
+    customFields: $ ? extractCustomFields($, { autoScopeSelectors: PRODUCT_SCOPE_SELECTORS, containerClasses }) : [],
     scrapedAt: new Date().toISOString(),
   };
+}
+
+export async function scrapeShopifyProduct(origin, handle, { containerClasses = [], quick = false } = {}) {
+  const productUrl = `${origin}/products/${handle}`;
+  // Quick mode reads only the product JSON and skips the rendered page
+  // (no custom fields, videos or stock widget).
+  const [{ product }, html] = await Promise.all([
+    fetchJson(`${productUrl}.json`),
+    quick ? null : fetchHtml(productUrl),
+  ]);
+  return buildShopifyProduct(origin, product, { $: html ? cheerio.load(html) : null, containerClasses });
 }

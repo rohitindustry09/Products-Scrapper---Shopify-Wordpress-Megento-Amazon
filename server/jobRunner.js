@@ -47,6 +47,19 @@ async function runWithConcurrency(items, limit, worker, onItem, shouldStop = () 
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
 }
 
+// Quick-mode products are lighter than full ones, so they're cached under their own key and never
+// served to a full scrape. A quick run may still reuse an already-cached full product (it has more data).
+const writeSite = (job, siteKey) => (job.quick ? `${siteKey}~quick` : siteKey);
+
+async function cachedFor(job, platform, siteKey, url) {
+  const sites = job.quick ? [writeSite(job, siteKey), siteKey] : [siteKey];
+  for (const site of sites) {
+    const hit = await productCache.getCachedProduct(platform, site, url);
+    if (hit) return hit;
+  }
+  return null;
+}
+
 async function discoverShopifyTargets(job) {
   const origin = shopify.resolveStoreOrigin(job.inputUrl);
 
@@ -67,7 +80,63 @@ async function discoverShopifyTargets(job) {
   return { origin, handles };
 }
 
+/** Quick mode: the listing pages already hold full product data (250 per request), so use them directly. */
+async function runShopifyQuick(job) {
+  job.status = 'discovering';
+  job.statusMessage = 'Quick mode \u2014 reading product listings\u2026';
+  const origin = shopify.resolveStoreOrigin(job.inputUrl);
+  const onProgress = (n) => { job.totalDiscovered = n; };
+
+  let raw;
+  if (job.mode === 'store') {
+    raw = await shopify.listStoreProducts(origin, onProgress);
+  } else {
+    const collectionHandle = shopify.parseCollectionHandle(job.inputUrl);
+    if (!collectionHandle) {
+      throw new Error('That URL doesn\'t look like a Shopify collection page (expected .../collections/<name>).');
+    }
+    raw = await shopify.listCollectionProducts(origin, collectionHandle, onProgress);
+  }
+  if (raw.length === 0) throw new Error('No products found at that URL.');
+
+  job.totalDiscovered = raw.length;
+  job.status = 'scraping';
+  for (const product of raw) {
+    job.products.push(shopify.buildShopifyProduct(origin, product));
+    job.scrapedCount += 1;
+  }
+  job.statusMessage = `Collected ${job.scrapedCount} products.`;
+}
+
+/** Quick mode for WooCommerce: the public Store API returns full products in bulk. Returns false if unavailable. */
+async function runWordPressQuick(job) {
+  const origin = wordpress.resolveOrigin(job.inputUrl);
+  let categorySlug = null;
+  if (job.mode === 'url') {
+    const match = new URL(job.inputUrl).pathname.match(/\/product-category\/([^?#]+)/);
+    if (!match) return false; // not a category page: use the normal path
+    categorySlug = match[1].split('/').filter(Boolean).pop();
+  }
+
+  job.status = 'discovering';
+  job.statusMessage = 'Quick mode \u2014 reading the store\'s product API\u2026';
+  const products = await wordpress.fetchProductsViaStoreApi(
+    origin,
+    { categorySlug, insecure: job.allowInsecureTls },
+    (n) => { job.totalDiscovered = n; },
+  );
+  if (!products || products.length === 0) return false;
+
+  job.totalDiscovered = products.length;
+  job.status = 'scraping';
+  job.products.push(...products);
+  job.scrapedCount += products.length;
+  job.statusMessage = `Collected ${job.scrapedCount} products.`;
+  return true;
+}
+
 async function runShopifyJob(job) {
+  if (job.quick) return runShopifyQuick(job);
   job.status = 'discovering';
   job.statusMessage = job.mode === 'store' ? 'Listing every product in the store…' : 'Listing products in the collection…';
   const { origin, handles } = await discoverShopifyTargets(job);
@@ -85,15 +154,15 @@ async function runShopifyJob(job) {
     // successfully (this run or a previous, even rate-limited, one)
     // resolves instantly with no request at all.
     const productUrl = `${origin}/products/${handle}`;
-    const cached = await productCache.getCachedProduct('shopify', siteKey, productUrl);
+    const cached = await cachedFor(job, 'shopify', siteKey, productUrl);
     if (cached) return { product: cached, fromCache: true };
 
-    const product = await shopify.scrapeShopifyProduct(origin, handle, { containerClasses: job.containerClasses });
-    await productCache.setCachedProduct('shopify', siteKey, product.url, product);
+    const product = await shopify.scrapeShopifyProduct(origin, handle, { containerClasses: job.containerClasses, quick: job.quick });
+    await productCache.setCachedProduct('shopify', writeSite(job, siteKey), product.url, product);
     sinceFlush += 1;
     if (sinceFlush >= CACHE_FLUSH_INTERVAL) {
       sinceFlush = 0;
-      await productCache.flushProductCache('shopify', siteKey);
+      await productCache.flushProductCache('shopify', writeSite(job, siteKey));
     }
     return { product, fromCache: false };
   }, (outcome) => {
@@ -108,7 +177,7 @@ async function runShopifyJob(job) {
     }
     job.statusMessage = `Scraped ${job.scrapedCount}/${handles.length} (${job.failedCount} failed)`;
   }, () => job.cancelRequested);
-  await productCache.flushProductCache('shopify', siteKey);
+  await productCache.flushProductCache('shopify', writeSite(job, siteKey));
 }
 
 async function discoverWordPressTargets(job) {
@@ -145,6 +214,7 @@ async function discoverWordPressTargets(job) {
 }
 
 async function runWordPressJob(job) {
+  if (job.quick && await runWordPressQuick(job)) return;
   job.status = 'discovering';
   job.statusMessage = job.mode === 'store' ? 'Listing every product in the store…' : 'Listing products at that URL…';
   const urls = await discoverWordPressTargets(job);
@@ -158,15 +228,15 @@ async function runWordPressJob(job) {
   job.status = 'scraping';
   job.statusMessage = `Scraping ${urls.length} products…`;
   await runWithConcurrency(urls, job.workers, async (url) => {
-    const cached = await productCache.getCachedProduct('wordpress', siteKey, url);
+    const cached = await cachedFor(job, 'wordpress', siteKey, url);
     if (cached) return { product: cached, fromCache: true };
 
-    const product = await wordpress.scrapeWooCommerceProduct(url, { containerClasses: job.containerClasses, insecure: job.allowInsecureTls });
-    await productCache.setCachedProduct('wordpress', siteKey, product.url, product);
+    const product = await wordpress.scrapeWooCommerceProduct(url, { containerClasses: job.containerClasses, insecure: job.allowInsecureTls, quick: job.quick });
+    await productCache.setCachedProduct('wordpress', writeSite(job, siteKey), product.url, product);
     sinceFlush += 1;
     if (sinceFlush >= CACHE_FLUSH_INTERVAL) {
       sinceFlush = 0;
-      await productCache.flushProductCache('wordpress', siteKey);
+      await productCache.flushProductCache('wordpress', writeSite(job, siteKey));
     }
     return { product, fromCache: false };
   }, (outcome) => {
@@ -179,7 +249,7 @@ async function runWordPressJob(job) {
     }
     job.statusMessage = `Scraped ${job.scrapedCount}/${urls.length} (${job.failedCount} failed)`;
   }, () => job.cancelRequested);
-  await productCache.flushProductCache('wordpress', siteKey);
+  await productCache.flushProductCache('wordpress', writeSite(job, siteKey));
 }
 
 async function discoverMagentoTargets(job, origin, stockFields) {
@@ -221,15 +291,15 @@ async function runMagentoJob(job) {
   job.statusMessage = `Assembling ${rawProducts.length} products…`;
   await runWithConcurrency(rawProducts, job.workers, async (raw) => {
     const productUrl = `${origin}/${raw.url_key}${raw.url_suffix || '.html'}`;
-    const cached = await productCache.getCachedProduct('magento', siteKey, productUrl);
+    const cached = await cachedFor(job, 'magento', siteKey, productUrl);
     if (cached) return { product: cached, fromCache: true };
 
-    const product = await magento.assembleMagentoProduct(raw, origin, { containerClasses: job.containerClasses });
-    await productCache.setCachedProduct('magento', siteKey, product.url, product);
+    const product = await magento.assembleMagentoProduct(raw, origin, { containerClasses: job.containerClasses, quick: job.quick });
+    await productCache.setCachedProduct('magento', writeSite(job, siteKey), product.url, product);
     sinceFlush += 1;
     if (sinceFlush >= CACHE_FLUSH_INTERVAL) {
       sinceFlush = 0;
-      await productCache.flushProductCache('magento', siteKey);
+      await productCache.flushProductCache('magento', writeSite(job, siteKey));
     }
     return { product, fromCache: false };
   }, (outcome) => {
@@ -242,7 +312,7 @@ async function runMagentoJob(job) {
     }
     job.statusMessage = `Scraped ${job.scrapedCount}/${rawProducts.length} (${job.failedCount} failed)`;
   }, () => job.cancelRequested);
-  await productCache.flushProductCache('magento', siteKey);
+  await productCache.flushProductCache('magento', writeSite(job, siteKey));
 }
 
 // Amazon cached pages/products go stale quickly (prices, stock), so unlike

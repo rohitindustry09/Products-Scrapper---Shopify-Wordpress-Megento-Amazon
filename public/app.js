@@ -14,6 +14,8 @@ const state = {
   pollTimer: null,
   currentPage: 0, // 0-indexed -> "1-50" is page 0
   cappedChecked: false,
+  mediaSelection: new Set(['all']),
+  mediaChipCount: -1,
 };
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -62,7 +64,7 @@ function wirePanel(panel) {
   /** Also returns the cache hit (or null) so callers other than the "Test URL" banner can act on it directly. */
   const checkCache = async (url) => {
     try {
-      const { cached } = await api(`/jobs/cache-check?platform=${encodeURIComponent(platform)}&mode=${encodeURIComponent(mode)}&url=${encodeURIComponent(url)}`);
+      const { cached } = await api(`/jobs/cache-check?platform=${encodeURIComponent(platform)}&mode=${encodeURIComponent(mode)}&url=${encodeURIComponent(url)}&quick=${form.quick.checked ? 1 : 0}`);
       if (!cached) { hideCacheBanner(); return null; }
       cachedJobId = cached.jobId;
       cacheBannerText.textContent = `📦 Cached: ${cached.scrapedCount}/${cached.totalDiscovered} products, scraped ${relativeTime(cached.finishedAt)}.`;
@@ -134,6 +136,7 @@ function wirePanel(panel) {
           containerClasses: form.containerClasses.value,
           allowInsecureTls: form.allowInsecureTls?.checked ?? false,
           workers: Number(form.workers.value),
+          quick: form.quick.checked,
         }),
       });
       watchJob(jobId, { scroll: true });
@@ -190,7 +193,7 @@ function renderJobStatus(job) {
     exportShopifyBtn.hidden = false;
     exportShopifyBtn.href = `/api/jobs/${job.id}/export-shopify.csv`;
     exportMediaBtn.hidden = false;
-    exportMediaBtn.href = `/api/jobs/${job.id}/export-media.zip`;
+    renderMediaPicker(job);
   }
 
   // Checked once the job settles — tells you up front which products (if
@@ -252,6 +255,9 @@ function watchJob(jobId, { scroll = false } = {}) {
   $('#export-csv-btn').hidden = true;
   $('#export-shopify-btn').hidden = true;
   $('#export-media-btn').hidden = true;
+  state.mediaSelection = new Set(['all']);
+  state.mediaChipCount = -1;
+  $('#media-picker').hidden = true;
   $('#capped-warning').hidden = true;
   $('#failures').hidden = true;
   $('#job-failed-btn').hidden = true;
@@ -575,3 +581,91 @@ $('#resume-btn').addEventListener('click', async (event) => {
     }
   });
 })();
+
+
+// ---------- Media export: choose which image positions to download ----------
+
+// "All" is selected by default. Picking numbers replaces it; with nothing selected the button is disabled.
+const MAX_MEDIA_CHIPS = 30;
+
+function mediaChip(value, text) {
+  const label = document.createElement('label');
+  label.className = 'chip';
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.value = value;
+  const span = document.createElement('span');
+  span.textContent = text;
+  label.append(input, span);
+  return label;
+}
+
+function syncMediaPicker(jobId) {
+  const selection = state.mediaSelection;
+  $$('#media-chips input').forEach((input) => { input.checked = selection.has(input.value); });
+
+  const btn = $('#export-media-btn');
+  if (selection.size === 0) {
+    btn.removeAttribute('href');
+    btn.setAttribute('aria-disabled', 'true');
+    btn.title = 'Pick All, or at least one image number, to enable the export.';
+    return;
+  }
+  const positions = selection.has('all') ? 'all' : [...selection].map(Number).sort((a, b) => a - b).join(',');
+  btn.href = `/api/jobs/${jobId}/export-media.zip?positions=${positions}`;
+  btn.removeAttribute('aria-disabled');
+  btn.title = selection.has('all')
+    ? "ZIP of every product's images, one folder per product: site-domain/SKU/1.jpg, 2.jpg, ..."
+    : `ZIP with only image number ${positions.replace(/,/g, ', ')} from each product, named by that number.`;
+}
+
+function renderMediaPicker(job) {
+  const picker = $('#media-picker');
+  const count = Math.min(job.maxImages || 0, MAX_MEDIA_CHIPS);
+  picker.hidden = count === 0;
+
+  if (state.mediaChipCount !== count) {
+    state.mediaChipCount = count;
+    const chips = $('#media-chips');
+    chips.innerHTML = '';
+    chips.append(mediaChip('all', 'All'));
+    for (let n = 1; n <= count; n += 1) chips.append(mediaChip(String(n), String(n)));
+    for (const value of [...state.mediaSelection]) {
+      if (value !== 'all' && Number(value) > count) state.mediaSelection.delete(value);
+    }
+  }
+  syncMediaPicker(job.id);
+}
+
+$('#media-chips').addEventListener('change', (event) => {
+  const input = event.target;
+  if (!(input instanceof HTMLInputElement) || !state.activeJobId) return;
+  const selection = state.mediaSelection;
+
+  if (input.value === 'all') {
+    selection.clear();
+    if (input.checked) selection.add('all');
+  } else {
+    selection.delete('all');
+    if (input.checked) selection.add(input.value); else selection.delete(input.value);
+  }
+  syncMediaPicker(state.activeJobId);
+});
+
+$('#export-media-btn').addEventListener('click', (event) => {
+  if (event.currentTarget.getAttribute('aria-disabled') === 'true') event.preventDefault();
+});
+
+
+// Quick media mode ignores the custom-field boxes, so grey them out while it's on.
+$$('.panel[data-platform] form').forEach((form) => {
+  const quick = form.elements.quick;
+  if (!quick) return;
+  const sync = () => {
+    ['customFields', 'containerClasses'].forEach((name) => {
+      if (form.elements[name]) form.elements[name].disabled = quick.checked;
+    });
+  };
+  quick.addEventListener('change', sync);
+  sync();
+});

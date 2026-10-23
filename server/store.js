@@ -76,7 +76,7 @@ export async function loadPersistedJobs() {
   return loaded;
 }
 
-export function createJob({ platform, mode, inputUrl, requestedFields, containerClasses, allowInsecureTls, workers, keywords, maxPages, fetchDetails, freshSince }) {
+export function createJob({ platform, mode, inputUrl, requestedFields, containerClasses, allowInsecureTls, workers, keywords, maxPages, fetchDetails, freshSince, quick }) {
   const job = {
     id: randomUUID(),
     platform, // 'shopify' | 'wordpress' | 'magento'
@@ -97,6 +97,8 @@ export function createJob({ platform, mode, inputUrl, requestedFields, container
     keywords: keywords ?? [],
     maxPages: maxPages ?? 3,
     fetchDetails: Boolean(fetchDetails),
+    // Quick media mode: only images, titles, prices and descriptions (no custom fields / videos / extra page fetches).
+    quick: Boolean(quick),
     // Amazon "fetch fresh data": cached pages saved before this moment are ignored. A resumed run keeps the
     // original moment, so pages this same run already fetched are still reused after a block.
     freshSince: freshSince ?? null,
@@ -133,12 +135,13 @@ const normalizeUrlForCache = (url) => {
  * that was already pulled recently. Only ever offered, never automatic —
  * the caller decides whether to use it.
  */
-export function findCachedJob({ platform, mode, inputUrl }) {
+export function findCachedJob({ platform, mode, inputUrl, quick = false }) {
   const normalized = normalizeUrlForCache(inputUrl);
   const matches = [...jobs.values()].filter(
     (job) => job.status === 'done'
       && job.platform === platform
       && job.mode === mode
+      && Boolean(job.quick) === Boolean(quick)
       && normalizeUrlForCache(job.inputUrl) === normalized,
   );
   matches.sort((a, b) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''));

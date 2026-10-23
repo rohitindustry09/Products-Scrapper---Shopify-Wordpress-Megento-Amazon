@@ -218,7 +218,7 @@ const extractList = ($, selector) =>
   $(selector).map((_, el) => collapseWhitespace($(el).text())).get().filter(Boolean);
 
 /** Parses a single WooCommerce product page — generic across themes. */
-export function parseWooCommerceProductHtml(html, pageUrl, { containerClasses = [] } = {}) {
+export function parseWooCommerceProductHtml(html, pageUrl, { containerClasses = [], quick = false } = {}) {
   const $ = cheerio.load(html);
 
   // Falls back to any bare <h1> when a theme doesn't apply the usual
@@ -253,8 +253,9 @@ export function parseWooCommerceProductHtml(html, pageUrl, { containerClasses = 
     categories: extractList($, 'span.posted_in a, .singleproduct-product-category a'),
     tags: extractList($, 'span.tagged_as a, .singleproduct-tags span'),
     images: extractImages($, pageUrl),
-    videos: extractVideoUrls($, PRODUCT_SCOPE_SELECTORS),
-    customFields: extractCustomFields($, { autoScopeSelectors: PRODUCT_SCOPE_SELECTORS, containerClasses }),
+    // Quick mode skips the custom-field and video scan.
+    videos: quick ? [] : extractVideoUrls($, PRODUCT_SCOPE_SELECTORS),
+    customFields: quick ? [] : extractCustomFields($, { autoScopeSelectors: PRODUCT_SCOPE_SELECTORS, containerClasses }),
     scrapedAt: new Date().toISOString(),
   };
 }
@@ -262,4 +263,73 @@ export function parseWooCommerceProductHtml(html, pageUrl, { containerClasses = 
 export async function scrapeWooCommerceProduct(url, options = {}) {
   const html = await fetchHtml(url, { insecure: options.insecure });
   return parseWooCommerceProductHtml(html, url, options);
+}
+
+
+// ---------- Quick mode: WooCommerce's public Store API (100 full products per request) ----------
+
+const STORE_API_PAGE = 100;
+
+const decodeEntities = (text) => cheerio.load(`<i>${text ?? ''}</i>`)('i').text().trim();
+const minorUnits = (value, unit) => {
+  const n = Number.parseFloat(value);
+  return Number.isFinite(n) ? n / 10 ** (Number(unit) || 0) : null;
+};
+
+function storeApiProductToProduct(p) {
+  const prices = p.prices ?? {};
+  const price = minorUnits(prices.price, prices.currency_minor_unit);
+  const regular = minorUnits(prices.regular_price, prices.currency_minor_unit);
+  return {
+    platform: 'wordpress',
+    productId: String(p.id),
+    name: decodeEntities(p.name),
+    url: p.permalink,
+    slug: p.slug,
+    shortDescription: decodeEntities(p.short_description),
+    descriptionHtml: p.description ?? '',
+    currency: prices.currency_code ?? null,
+    price,
+    compareAtPrice: regular != null && price != null && regular > price ? regular : null,
+    sku: p.sku || null,
+    availability: p.is_in_stock === false ? 'Out of Stock' : 'In Stock',
+    isOutOfStock: p.is_in_stock === false,
+    stockQuantity: p.low_stock_remaining ?? null,
+    categories: (p.categories ?? []).map((c) => decodeEntities(c.name)),
+    tags: (p.tags ?? []).map((t) => decodeEntities(t.name)),
+    images: (p.images ?? []).map((img) => img.src),
+    videos: [],
+    customFields: [],
+    scrapedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Whole products from the public WooCommerce Store API, 100 per request — no per-product page load.
+ * Returns null when the site doesn't expose it (or the category can't be resolved), so the caller
+ * can fall back to the normal page-by-page scrape. `categorySlug: null` means the whole store.
+ */
+export async function fetchProductsViaStoreApi(origin, { categorySlug = null, insecure = false } = {}, onProgress) {
+  const base = `${origin}/wp-json/wc/store/v1`;
+  let categoryParam = '';
+  try {
+    if (categorySlug) {
+      const categories = await fetchJson(`${base}/products/categories?slug=${encodeURIComponent(categorySlug)}`, { insecure });
+      if (!Array.isArray(categories) || categories.length === 0) return null;
+      categoryParam = `&category=${categories[0].id}`;
+    }
+
+    const products = [];
+    for (let page = 1; ; page += 1) {
+      const batch = await fetchJson(`${base}/products?per_page=${STORE_API_PAGE}&page=${page}${categoryParam}`, { insecure });
+      if (!Array.isArray(batch)) return null;
+      products.push(...batch.map(storeApiProductToProduct));
+      onProgress?.(products.length);
+      if (batch.length < STORE_API_PAGE) break;
+      await sleep(REQUEST_GAP_MS);
+    }
+    return products;
+  } catch {
+    return null;
+  }
 }

@@ -66,6 +66,11 @@
           </label>
 
           <label class="checkbox-field">
+            <input type="checkbox" name="quick">
+            <span>Quick media mode <em>(focus on images, titles, prices and descriptions only &mdash; skips custom fields, videos and extra page loads, so it runs much faster. Custom-field boxes are ignored.)</em></span>
+          </label>
+
+          <label class="checkbox-field">
             <input type="checkbox" name="useCache" checked>
             <span>Use cached results if available <em>(skip re-scraping if this exact URL was already scraped successfully — untick to always fetch fresh data)</em></span>
           </label>
@@ -125,6 +130,11 @@
           </label>
 
           <label class="checkbox-field">
+            <input type="checkbox" name="quick">
+            <span>Quick media mode <em>(focus on images, titles, prices and descriptions only &mdash; skips custom fields, videos and extra page loads, so it runs much faster. Custom-field boxes are ignored.)</em></span>
+          </label>
+
+          <label class="checkbox-field">
             <input type="checkbox" name="useCache" checked>
             <span>Use cached results if available <em>(skip re-scraping if this exact URL was already scraped successfully — untick to always fetch fresh data)</em></span>
           </label>
@@ -176,6 +186,11 @@
           <label class="field field--workers">
             <span class="field__label">Workers <em>(parallel requests, 1&ndash;40. More is faster but the store may rate-limit you; lower it if you see 429 errors)</em></span>
             <input type="number" name="workers" min="1" max="40" value="20" inputmode="numeric">
+          </label>
+
+          <label class="checkbox-field">
+            <input type="checkbox" name="quick">
+            <span>Quick media mode <em>(focus on images, titles, prices and descriptions only &mdash; skips custom fields, videos and extra page loads, so it runs much faster. Custom-field boxes are ignored.)</em></span>
           </label>
 
           <label class="checkbox-field">
@@ -266,6 +281,10 @@
             <span id="job-failed">0</span><label>failed &mdash; view</label>
           </button>
           <div class="stat"><span id="job-total">0</span><label>found</label></div>
+        </div>
+        <div class="media-picker" id="media-picker" hidden>
+          <span class="media-picker__label" id="media-picker-label">Media images to export</span>
+          <div class="media-picker__chips" id="media-chips" role="group" aria-labelledby="media-picker-label"></div>
         </div>
         <p class="capped-warning" id="capped-warning" hidden></p>
         <div class="progress-bar"><div class="progress-bar__fill" id="progress-fill"></div></div>
