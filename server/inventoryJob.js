@@ -74,7 +74,7 @@ export const listInventoryJobs = () =>
     .map(({ products, ...summary }) => summary)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
-export function createInventoryJob(storeUrl, workers) {
+export function createInventoryJob(storeUrl, workers, skus = []) {
   const job = {
     id: randomUUID(),
     storeUrl,
@@ -96,6 +96,9 @@ export function createInventoryJob(storeUrl, workers) {
     error: null,
     cancelRequested: false,
     workers: clampWorkers(workers),
+    // When set, only these SKUs are looked up (everything else in the store is dropped after the catalogue read).
+    skus,
+    missingSkus: [],
     catalogComplete: false, // true once the full product list is saved; resume then skips straight to quantity lookups
     createdAt: new Date().toISOString(),
     finishedAt: null,
@@ -188,6 +191,29 @@ function recountCoverage(job) {
   job.withoutQuantity = without;
 }
 
+const normalizeSku = (sku) => String(sku ?? '').trim().toLowerCase();
+
+/** Keeps only the requested SKUs' variants (and their products); remembers which SKUs the store doesn't have. */
+function applySkuFilter(job) {
+  const wanted = new Set(job.skus.map(normalizeSku));
+  const found = new Set();
+
+  job.products = job.products
+    .map((product) => ({
+      ...product,
+      variants: product.variants.filter((variant) => {
+        const sku = normalizeSku(variant.sku);
+        if (!wanted.has(sku)) return false;
+        found.add(sku);
+        return true;
+      }),
+    }))
+    .filter((product) => product.variants.length > 0);
+
+  job.missingSkus = job.skus.filter((sku) => !found.has(normalizeSku(sku)));
+  if (job.products.length === 0) throw new Error('None of those SKUs was found on that store.');
+}
+
 const needsLookup = (variant) => variant.quantity == null && !SETTLED_SOURCES.has(variant.quantitySource);
 
 async function run(job) {
@@ -228,6 +254,7 @@ async function run(job) {
       onResume: () => clearRateLimited(job),
       checkCancel,
     });
+    if (job.skus?.length) applySkuFilter(job);
     job.catalogComplete = true;
     await checkpointInventoryJob(job);
   }

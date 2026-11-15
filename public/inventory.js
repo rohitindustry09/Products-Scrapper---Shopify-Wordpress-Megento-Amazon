@@ -48,7 +48,7 @@ $('#run-btn').addEventListener('click', async () => {
   $('#run-btn').disabled = true;
 
   try {
-    const { jobId } = await api('/inventory/scrape', { method: 'POST', body: JSON.stringify({ url, workers: Number($('#workers').value) }) });
+    const { jobId } = await api('/inventory/scrape', { method: 'POST', body: JSON.stringify({ url, workers: Number($('#workers').value), skus: $('#skus').value }) });
     watchJob(jobId);
   } catch (error) {
     errorEl.textContent = error.message;
@@ -96,7 +96,12 @@ async function poll() {
 }
 
 function renderJob(job) {
-  $('#job-title').textContent = job.origin;
+  $('#job-title').textContent = job.skus?.length ? `${job.origin} \u00b7 ${job.skus.length} SKU${job.skus.length === 1 ? '' : 's'}` : job.origin;
+  const missing = $('#sku-missing');
+  missing.hidden = !job.missingSkus?.length;
+  if (job.missingSkus?.length) {
+    missing.textContent = `${job.missingSkus.length} SKU${job.missingSkus.length === 1 ? '' : 's'} not found on this store: ${job.missingSkus.join(', ')}`;
+  }
   $('#job-status').textContent = job.error ? `Error: ${job.error}` : job.statusMessage;
   $('#stat-products').textContent = job.products?.length ?? job.totalProducts ?? 0;
   $('#stat-exact').textContent = job.withExactQuantity;

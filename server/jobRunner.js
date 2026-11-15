@@ -51,16 +51,52 @@ async function runWithConcurrency(items, limit, worker, onItem, shouldStop = () 
 // served to a full scrape. A quick run may still reuse an already-cached full product (it has more data).
 const writeSite = (job, siteKey) => (job.quick ? `${siteKey}~quick` : siteKey);
 
+// Bump when the field extractor improves, so products cached by an older version (with missing
+// custom fields) are fetched again instead of being served stale.
+const PRODUCT_PARSER_VERSION = 2;
+
 async function cachedFor(job, platform, siteKey, url) {
   const sites = job.quick ? [writeSite(job, siteKey), siteKey] : [siteKey];
   for (const site of sites) {
     const hit = await productCache.getCachedProduct(platform, site, url);
-    if (hit) return hit;
+    if (hit && hit.parserVersion === PRODUCT_PARSER_VERSION) return hit;
   }
   return null;
 }
 
+const normalizeSku = (sku) => String(sku ?? '').trim().toLowerCase();
+const NO_SKU_MATCH = 'None of those SKUs was found on that site.';
+
+/** Every requested SKU the site didn't return becomes a visible "not found" entry. */
+function recordMissingSkus(job, requested, foundNormalized) {
+  for (const sku of requested) {
+    if (foundNormalized.has(normalizeSku(sku))) continue;
+    job.failures.push({ input: sku, error: 'No product with this SKU was found on the site.' });
+    job.failedCount += 1;
+  }
+}
+
+/** SKU search on Shopify: read the whole catalogue in bulk (250 per request) and keep only matching products. */
+async function discoverShopifyBySkus(job) {
+  const origin = shopify.resolveStoreOrigin(job.inputUrl);
+  job.statusMessage = `Reading the store catalogue to find ${job.skus.length} SKU(s)\u2026`;
+  const all = await shopify.listStoreProducts(origin, (n) => { job.totalDiscovered = n; });
+
+  const wanted = new Set(job.skus.map(normalizeSku));
+  const found = new Set();
+  const raw = all.filter((product) => {
+    const hits = (product.variants ?? []).map((v) => normalizeSku(v.sku)).filter((sku) => wanted.has(sku));
+    hits.forEach((sku) => found.add(sku));
+    return hits.length > 0;
+  });
+
+  recordMissingSkus(job, job.skus, found);
+  job.totalDiscovered = raw.length;
+  return { origin, handles: raw.map((p) => p.handle), raw };
+}
+
 async function discoverShopifyTargets(job) {
+  if (job.skus?.length) return discoverShopifyBySkus(job);
   const origin = shopify.resolveStoreOrigin(job.inputUrl);
 
   if (job.mode === 'store') {
@@ -88,7 +124,9 @@ async function runShopifyQuick(job) {
   const onProgress = (n) => { job.totalDiscovered = n; };
 
   let raw;
-  if (job.mode === 'store') {
+  if (job.skus?.length) {
+    raw = (await discoverShopifyBySkus(job)).raw;
+  } else if (job.mode === 'store') {
     raw = await shopify.listStoreProducts(origin, onProgress);
   } else {
     const collectionHandle = shopify.parseCollectionHandle(job.inputUrl);
@@ -97,7 +135,7 @@ async function runShopifyQuick(job) {
     }
     raw = await shopify.listCollectionProducts(origin, collectionHandle, onProgress);
   }
-  if (raw.length === 0) throw new Error('No products found at that URL.');
+  if (raw.length === 0) throw new Error(job.skus?.length ? NO_SKU_MATCH : 'No products found at that URL.');
 
   job.totalDiscovered = raw.length;
   job.status = 'scraping';
@@ -142,7 +180,7 @@ async function runShopifyJob(job) {
   const { origin, handles } = await discoverShopifyTargets(job);
   job.totalDiscovered = handles.length;
 
-  if (handles.length === 0) throw new Error('No products found at that URL.');
+  if (handles.length === 0) throw new Error(job.skus?.length ? NO_SKU_MATCH : 'No products found at that URL.');
 
   const siteKey = new URL(origin).hostname;
   let sinceFlush = 0;
@@ -158,7 +196,7 @@ async function runShopifyJob(job) {
     if (cached) return { product: cached, fromCache: true };
 
     const product = await shopify.scrapeShopifyProduct(origin, handle, { containerClasses: job.containerClasses, quick: job.quick });
-    await productCache.setCachedProduct('shopify', writeSite(job, siteKey), product.url, product);
+    await productCache.setCachedProduct('shopify', writeSite(job, siteKey), product.url, { ...product, parserVersion: PRODUCT_PARSER_VERSION });
     sinceFlush += 1;
     if (sinceFlush >= CACHE_FLUSH_INTERVAL) {
       sinceFlush = 0;
@@ -213,7 +251,46 @@ async function discoverWordPressTargets(job) {
   }, { insecure });
 }
 
+/** SKU search on WooCommerce through its public Store API; opens each matched product page unless Quick mode is on. */
+async function runWordPressSkus(job) {
+  const origin = wordpress.resolveOrigin(job.inputUrl);
+  job.status = 'discovering';
+  job.statusMessage = `Searching the store for ${job.skus.length} SKU(s)\u2026`;
+
+  const found = await wordpress.fetchProductsBySkus(origin, job.skus, { insecure: job.allowInsecureTls });
+  if (!found) {
+    throw new Error("This site doesn't offer a public product API that can search by SKU, so SKU search isn't available for it. Use a category URL instead.");
+  }
+  recordMissingSkus(job, job.skus, new Set(found.map((p) => normalizeSku(p.sku))));
+  if (found.length === 0) throw new Error(NO_SKU_MATCH);
+
+  job.totalDiscovered = found.length;
+  job.status = 'scraping';
+  if (job.quick) {
+    job.products.push(...found);
+    job.scrapedCount += found.length;
+    job.statusMessage = `Collected ${job.scrapedCount} products.`;
+    return;
+  }
+
+  await runWithConcurrency(found, Math.min(job.workers, 4), async (apiProduct) => {
+    try {
+      const product = await wordpress.scrapeWooCommerceProduct(apiProduct.url, { containerClasses: job.containerClasses, insecure: job.allowInsecureTls });
+      return { product, fromCache: false };
+    } catch {
+      return { product: apiProduct, fromCache: false }; // page unreadable: keep what the API gave us
+    }
+  }, (outcome) => {
+    if (outcome.status === 'ok') {
+      job.products.push(outcome.result.product);
+      job.scrapedCount += 1;
+    }
+    job.statusMessage = `Scraped ${job.scrapedCount}/${found.length} matched products`;
+  }, () => job.cancelRequested);
+}
+
 async function runWordPressJob(job) {
+  if (job.skus?.length) return runWordPressSkus(job);
   if (job.quick && await runWordPressQuick(job)) return;
   job.status = 'discovering';
   job.statusMessage = job.mode === 'store' ? 'Listing every product in the store…' : 'Listing products at that URL…';
@@ -232,7 +309,7 @@ async function runWordPressJob(job) {
     if (cached) return { product: cached, fromCache: true };
 
     const product = await wordpress.scrapeWooCommerceProduct(url, { containerClasses: job.containerClasses, insecure: job.allowInsecureTls, quick: job.quick });
-    await productCache.setCachedProduct('wordpress', writeSite(job, siteKey), product.url, product);
+    await productCache.setCachedProduct('wordpress', writeSite(job, siteKey), product.url, { ...product, parserVersion: PRODUCT_PARSER_VERSION });
     sinceFlush += 1;
     if (sinceFlush >= CACHE_FLUSH_INTERVAL) {
       sinceFlush = 0;
@@ -253,6 +330,11 @@ async function runWordPressJob(job) {
 }
 
 async function discoverMagentoTargets(job, origin, stockFields) {
+  if (job.skus?.length) {
+    return magento.fetchProductsBySkus(origin, job.skus, stockFields, (n) => {
+      job.totalDiscovered = n;
+    });
+  }
   if (job.mode === 'url') {
     const categoryPath = magento.parseCategoryPath(job.inputUrl, origin);
     if (!categoryPath) throw new Error("Could not parse a category path from that URL (expected something like '.../gear/cricket-bats.html').");
@@ -281,8 +363,9 @@ async function runMagentoJob(job) {
   job.statusMessage = job.mode === 'store' ? 'Listing every product in the store…' : 'Listing products in the category…';
   const rawProducts = await discoverMagentoTargets(job, origin, stockFields);
   job.totalDiscovered = rawProducts.length;
+  if (job.skus?.length) recordMissingSkus(job, job.skus, new Set(rawProducts.map((p) => normalizeSku(p.sku))));
 
-  if (rawProducts.length === 0) throw new Error('No products found at that URL.');
+  if (rawProducts.length === 0) throw new Error(job.skus?.length ? NO_SKU_MATCH : 'No products found at that URL.');
 
   const siteKey = new URL(origin).hostname;
   let sinceFlush = 0;
@@ -295,7 +378,7 @@ async function runMagentoJob(job) {
     if (cached) return { product: cached, fromCache: true };
 
     const product = await magento.assembleMagentoProduct(raw, origin, { containerClasses: job.containerClasses, quick: job.quick });
-    await productCache.setCachedProduct('magento', writeSite(job, siteKey), product.url, product);
+    await productCache.setCachedProduct('magento', writeSite(job, siteKey), product.url, { ...product, parserVersion: PRODUCT_PARSER_VERSION });
     sinceFlush += 1;
     if (sinceFlush >= CACHE_FLUSH_INTERVAL) {
       sinceFlush = 0;

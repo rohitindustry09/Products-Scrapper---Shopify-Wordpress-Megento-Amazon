@@ -229,3 +229,10 @@ export async function assembleMagentoProduct(raw, origin, { containerClasses = [
     scrapedAt: new Date().toISOString(),
   };
 }
+
+
+/** Only the products whose SKU is in the list (exact match, as the store stores it). */
+export function fetchProductsBySkus(origin, skus, stockFields, onProgress) {
+  const list = skus.map((sku) => `"${String(sku).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`).join(', ');
+  return paginateProducts(origin, `filter: {sku: {in: [${list}]}}`, stockFields, onProgress);
+}

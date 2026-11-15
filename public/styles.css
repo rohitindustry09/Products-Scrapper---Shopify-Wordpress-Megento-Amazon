@@ -548,3 +548,4 @@ code { font-family: var(--font-mono); }
 .chip input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .chip input:focus-visible + span { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .btn[aria-disabled='true'] { opacity: 0.45; pointer-events: none; cursor: not-allowed; }
+.seg--inline { display: inline-flex; }

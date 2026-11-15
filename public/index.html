@@ -56,7 +56,12 @@
           </label>
 
           <label class="field">
-            <span class="field__label">Custom field container classes <em>(optional — class name(s) of the block to read every &lt;li&gt; from, e.g. when fields are missing)</em></span>
+            <span class="field__label">SKUs to fetch <em>(one per line &mdash; when filled, ONLY these products are returned, searched across the whole store. Leave blank for normal scraping.)</em></span>
+            <textarea name="skus" rows="4" placeholder="BHU5759A&#10;BHU5766A&#10;BHU5767A"></textarea>
+          </label>
+
+          <label class="field">
+            <span class="field__label">Custom field container classes <em>(optional &mdash; class name(s) of a block to read in full, e.g. when fields are missing. Everything inside is captured whether it's a list, table, div rows or plain text.)</em></span>
             <textarea name="containerClasses" rows="2" placeholder="internal-features-list"></textarea>
           </label>
 
@@ -115,7 +120,12 @@
           </label>
 
           <label class="field">
-            <span class="field__label">Custom field container classes <em>(optional — class name(s) of the block to read every &lt;li&gt; from, e.g. when fields are missing)</em></span>
+            <span class="field__label">SKUs to fetch <em>(one per line &mdash; when filled, ONLY these products are returned, searched across the whole store. Leave blank for normal scraping.)</em></span>
+            <textarea name="skus" rows="4" placeholder="BHU5759A&#10;BHU5766A&#10;BHU5767A"></textarea>
+          </label>
+
+          <label class="field">
+            <span class="field__label">Custom field container classes <em>(optional &mdash; class name(s) of a block to read in full, e.g. when fields are missing. Everything inside is captured whether it's a list, table, div rows or plain text.)</em></span>
             <textarea name="containerClasses" rows="2" placeholder="internal-features-list"></textarea>
           </label>
 
@@ -179,7 +189,12 @@
           </label>
 
           <label class="field">
-            <span class="field__label">Custom field container classes <em>(optional — class name(s) of the block to read every &lt;li&gt; from, e.g. when fields are missing)</em></span>
+            <span class="field__label">SKUs to fetch <em>(one per line &mdash; when filled, ONLY these products are returned, searched across the whole store. Leave blank for normal scraping.)</em></span>
+            <textarea name="skus" rows="4" placeholder="BHU5759A&#10;BHU5766A&#10;BHU5767A"></textarea>
+          </label>
+
+          <label class="field">
+            <span class="field__label">Custom field container classes <em>(optional &mdash; class name(s) of a block to read in full, e.g. when fields are missing. Everything inside is captured whether it's a list, table, div rows or plain text.)</em></span>
             <textarea name="containerClasses" rows="2" placeholder="product-attributes"></textarea>
           </label>
 
@@ -285,6 +300,13 @@
         <div class="media-picker" id="media-picker" hidden>
           <span class="media-picker__label" id="media-picker-label">Media images to export</span>
           <div class="media-picker__chips" id="media-chips" role="group" aria-labelledby="media-picker-label"></div>
+        </div>
+        <div class="media-picker" id="media-folder-picker" hidden>
+          <span class="media-picker__label" id="media-folder-label">Name each product folder by</span>
+          <div class="seg seg--inline" role="radiogroup" aria-labelledby="media-folder-label">
+            <label><input type="radio" name="media-folder" value="sku" checked><span>SKU</span></label>
+            <label><input type="radio" name="media-folder" value="title"><span>Product title</span></label>
+          </div>
         </div>
         <p class="capped-warning" id="capped-warning" hidden></p>
         <div class="progress-bar"><div class="progress-bar__fill" id="progress-fill"></div></div>

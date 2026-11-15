@@ -44,53 +44,6 @@ function numberedImageFilename(imageUrl, position) {
   return `${position}${ext}`;
 }
 
-const FILENAME_STEM_FROM_URL = (imageUrl) => {
-  try {
-    const pathname = new URL(imageUrl).pathname;
-    const last = pathname.split('/').pop();
-    if (!last) return null;
-    const match = last.match(EXTENSION_FROM_URL);
-    if (!match) return null;
-    return last.slice(0, -match[0].length);
-  } catch {
-    return null;
-  }
-};
-
-const NUMBERED_SUFFIX = /^(.+)_(\d+)$/;
-
-/**
- * Some stores publish an unsuffixed "cover" image alongside numbered
- * gallery variants of the same base name — e.g. BHU5661A.jpg (cover) plus
- * BHU5661A_1.jpg, BHU5661A_2.jpg, ... (gallery) — confirmed live on
- * bhunes.com. Per explicit instruction, the cover is dropped whenever that
- * numbered sibling group exists for the SAME product, keeping only the
- * counted ones.
- *
- * Deliberately conservative: a bare filename is only dropped when at least
- * one numbered sibling sharing its exact stem is present alongside it. A
- * product whose images don't follow this convention at all (a different
- * platform's naming scheme, or a single un-suffixed photo with no numbered
- * siblings) is left completely untouched — this must never empty a
- * product's image list outright just because it doesn't match the pattern.
- */
-function dropCoverImagesWithNumberedSiblings(images) {
-  const parsed = images.map((url) => {
-    const stem = FILENAME_STEM_FROM_URL(url);
-    if (!stem) return { url, groupKey: null, isNumbered: false };
-    const match = stem.match(NUMBERED_SUFFIX);
-    return match
-      ? { url, groupKey: match[1], isNumbered: true }
-      : { url, groupKey: stem, isNumbered: false };
-  });
-
-  const numberedGroupKeys = new Set(parsed.filter((p) => p.isNumbered).map((p) => p.groupKey));
-
-  return parsed
-    .filter((p) => p.isNumbered || p.groupKey === null || !numberedGroupKeys.has(p.groupKey))
-    .map((p) => p.url);
-}
-
 async function fetchImageBuffer(url) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), IMAGE_FETCH_TIMEOUT_MS);
@@ -127,8 +80,8 @@ async function runWithConcurrency(items, limit, worker) {
  * @param {object} job - a completed scrape job (job.products from any platform)
  * @param {import('express').Response} res
  */
-/** The images a product contributes to the ZIP, in site order, de-duplicated, with Shopify-style cover images dropped. */
-export const imagesForExport = (product) => dropCoverImagesWithNumberedSiblings([...new Set(product.images ?? [])]);
+/** Every image a product has, in the order it appears on the site (exact duplicates removed). Nothing is skipped. */
+export const imagesForExport = (product) => [...new Set(product.images ?? [])];
 
 /** Highest image position across the job's products. The UI uses it to offer 1..N choices. */
 export const maxExportPositions = (job) => job.products.reduce((max, p) => Math.max(max, imagesForExport(p).length), 0);
@@ -145,11 +98,47 @@ export function parsePositions(value) {
   return new Set(numbers);
 }
 
-/** One download task per selected image: `<site>/<SKU>/<position>.<ext>`. */
-export function planMediaTasks(job, positions = null) {
+const MAX_TITLE_FOLDER_LENGTH = 80;
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+
+/** A product title made safe to use as a folder name on Windows, macOS and Linux. */
+function titleToFolderName(title) {
+  const cleaned = String(title ?? '')
+    .replace(/[\u0000-\u001f]/g, ' ')
+    .replace(/[\/:*?"<>|]+/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, MAX_TITLE_FOLDER_LENGTH)
+    .replace(/[\s.\-]+$/, '');
+  return WINDOWS_RESERVED.test(cleaned) ? `${cleaned}_` : cleaned;
+}
+
+export function parseFolderMode(value) {
+  const mode = String(value ?? 'sku').toLowerCase();
+  return mode === 'title' || mode === 'sku' ? mode : 'invalid';
+}
+
+/**
+ * One folder name per product: its SKU (default) or its title. Two products that would share a
+ * name (same title, or same SKU) get " (2)", " (3)" ... so their images never overwrite each other.
+ */
+function productFolderNames(job, mode) {
+  const used = new Map();
+  return job.products.map((product, index) => {
+    const base = (mode === 'title' && titleToFolderName(product.name)) || deriveSkuFolder(product, index);
+    const key = base.toLowerCase();
+    const count = (used.get(key) ?? 0) + 1;
+    used.set(key, count);
+    return count === 1 ? base : `${base} (${count})`;
+  });
+}
+
+/** One download task per selected image: `<site>/<SKU or title>/<position>.<ext>`. */
+export function planMediaTasks(job, positions = null, folderMode = 'sku') {
   const siteFolder = deriveSiteFolder(job);
+  const folders = productFolderNames(job, folderMode);
   return job.products.flatMap((product, productIndex) => {
-    const skuFolder = deriveSkuFolder(product, productIndex);
+    const skuFolder = folders[productIndex];
     return imagesForExport(product)
       .map((imageUrl, index) => ({ imageUrl, position: index + 1, productIndex, product, skuFolder }))
       .filter((image) => positions === null || positions.has(image.position))
@@ -161,7 +150,7 @@ export function planMediaTasks(job, positions = null) {
   });
 }
 
-export function streamMediaZip(job, res, positions = null) {
+export function streamMediaZip(job, res, positions = null, folderMode = 'sku') {
   activeExports.add(job.id);
   const releaseExportLock = () => activeExports.delete(job.id);
 
@@ -201,7 +190,7 @@ export function streamMediaZip(job, res, positions = null) {
 
   archive.pipe(res);
 
-  const downloadTasks = planMediaTasks(job, positions);
+  const downloadTasks = planMediaTasks(job, positions, folderMode);
 
   const run = async () => {
     await runWithConcurrency(downloadTasks, IMAGE_CONCURRENCY, async (task) => {

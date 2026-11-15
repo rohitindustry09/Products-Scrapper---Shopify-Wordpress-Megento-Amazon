@@ -15,6 +15,7 @@ const state = {
   currentPage: 0, // 0-indexed -> "1-50" is page 0
   cappedChecked: false,
   mediaSelection: new Set(['all']),
+  mediaFolder: 'sku',
   mediaChipCount: -1,
 };
 
@@ -119,7 +120,8 @@ function wirePanel(panel) {
     submitBtn.disabled = true;
     const url = form.url.value.trim();
     try {
-      if (form.useCache.checked) {
+      // A SKU search is always fresh: it must never be answered by a cached whole-store run.
+      if (form.useCache.checked && !form.skus.value.trim()) {
         const cached = await checkCache(url);
         if (cached) {
           watchJob(cached.jobId, { scroll: true });
@@ -137,6 +139,7 @@ function wirePanel(panel) {
           allowInsecureTls: form.allowInsecureTls?.checked ?? false,
           workers: Number(form.workers.value),
           quick: form.quick.checked,
+          skus: form.skus.value,
         }),
       });
       watchJob(jobId, { scroll: true });
@@ -155,7 +158,9 @@ const PLATFORM_LABELS = { shopify: 'Shopify', wordpress: 'WordPress', magento: '
 
 function renderJobStatus(job) {
   $('#job-panel').hidden = false;
-  const jobTarget = job.platform === 'amazon' && job.keywords?.length ? job.keywords.join(', ') : job.inputUrl;
+  const jobTarget = job.platform === 'amazon' && job.keywords?.length
+    ? job.keywords.join(', ')
+    : (job.skus?.length ? `${job.inputUrl} \u00b7 ${job.skus.length} SKU${job.skus.length === 1 ? '' : 's'}` : job.inputUrl);
   $('#job-title').textContent = `${PLATFORM_LABELS[job.platform] ?? job.platform} — ${jobTarget}`;
   $('#job-status').textContent = job.statusMessage;
   $('#job-scraped').textContent = job.scrapedCount;
@@ -258,6 +263,7 @@ function watchJob(jobId, { scroll = false } = {}) {
   state.mediaSelection = new Set(['all']);
   state.mediaChipCount = -1;
   $('#media-picker').hidden = true;
+  $('#media-folder-picker').hidden = true;
   $('#capped-warning').hidden = true;
   $('#failures').hidden = true;
   $('#job-failed-btn').hidden = true;
@@ -612,7 +618,8 @@ function syncMediaPicker(jobId) {
     return;
   }
   const positions = selection.has('all') ? 'all' : [...selection].map(Number).sort((a, b) => a - b).join(',');
-  btn.href = `/api/jobs/${jobId}/export-media.zip?positions=${positions}`;
+  const folder = state.mediaFolder === 'title' ? 'title' : 'sku';
+  btn.href = `/api/jobs/${jobId}/export-media.zip?positions=${positions}&folder=${folder}`;
   btn.removeAttribute('aria-disabled');
   btn.title = selection.has('all')
     ? "ZIP of every product's images, one folder per product: site-domain/SKU/1.jpg, 2.jpg, ..."
@@ -623,6 +630,7 @@ function renderMediaPicker(job) {
   const picker = $('#media-picker');
   const count = Math.min(job.maxImages || 0, MAX_MEDIA_CHIPS);
   picker.hidden = count === 0;
+  $('#media-folder-picker').hidden = count === 0;
 
   if (state.mediaChipCount !== count) {
     state.mediaChipCount = count;
@@ -668,4 +676,10 @@ $$('.panel[data-platform] form').forEach((form) => {
   };
   quick.addEventListener('change', sync);
   sync();
+});
+
+$('#media-folder-picker').addEventListener('change', (event) => {
+  if (event.target.name !== 'media-folder' || !state.activeJobId) return;
+  state.mediaFolder = event.target.value;
+  syncMediaPicker(state.activeJobId);
 });

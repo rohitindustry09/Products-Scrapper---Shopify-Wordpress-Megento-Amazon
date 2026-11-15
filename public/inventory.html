@@ -49,6 +49,7 @@
           <div class="stat"><span id="stat-exact">0</span><label>exact qty</label></div>
           <div class="stat"><span id="stat-none">0</span><label>no count</label></div>
         </div>
+        <p class="capped-warning" id="sku-missing" hidden></p>
         <div class="progress-bar" id="progress-wrap" hidden><div class="progress-bar__fill" id="progress-fill"></div></div>
       </section>
 
@@ -62,6 +63,10 @@
         <label class="field">
           <span class="field__label">Workers <em>(parallel lookups, 1&ndash;40)</em></span>
           <input type="number" id="workers" min="1" max="40" value="20" inputmode="numeric">
+        </label>
+        <label class="field">
+          <span class="field__label">SKUs to fetch <em>(optional &mdash; one per line. When filled, ONLY these SKUs are checked, which is much faster than the whole store.)</em></span>
+          <textarea id="skus" rows="4" placeholder="BHU5759A&#10;BHU5766A&#10;BHU5767A"></textarea>
         </label>
         <div class="panel__actions">
           <button class="btn btn--primary" id="run-btn">Extract inventory</button>

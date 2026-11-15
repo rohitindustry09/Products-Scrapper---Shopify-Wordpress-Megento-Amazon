@@ -3,7 +3,7 @@ import { createJob, getJob, listJobs, paginateResults, findCachedJob, clampWorke
 import { startJob } from './jobRunner.js';
 import { buildJobCsv } from './csvExport.js';
 import { buildShopifyImportCsv } from './shopifyImportCsv.js';
-import { streamMediaZip, isMediaExportInProgress, parsePositions, planMediaTasks, maxExportPositions } from './mediaExport.js';
+import { streamMediaZip, isMediaExportInProgress, parsePositions, parseFolderMode, planMediaTasks, maxExportPositions } from './mediaExport.js';
 import { probeShopifyStore, resolveStoreOrigin } from './engines/shopify.js';
 import { probeWooCommerceRestApi, resolveOrigin } from './engines/wordpress.js';
 import { probeIsMagento, resolveOrigin as magentoResolveOrigin } from './engines/magento.js';
@@ -17,6 +17,20 @@ const ALLOWED_MODES = new Set(['store', 'url', 'keywords']);
 // Amazon blocks fast/parallel traffic, so it gets far fewer workers than a store API.
 const AMAZON_DEFAULT_WORKERS = 2;
 const AMAZON_MAX_WORKERS = 4;
+
+// One SKU per line (commas/semicolons also work). Spaces inside a SKU are kept; matching is case-insensitive.
+const parseSkuList = (text) => {
+  const seen = new Set();
+  const skus = [];
+  for (const raw of String(text ?? '').split(/[\n\r,;]+/)) {
+    const sku = raw.trim();
+    const key = sku.toLowerCase();
+    if (!sku || seen.has(key)) continue;
+    seen.add(key);
+    skus.push(sku);
+  }
+  return skus.slice(0, 500);
+};
 
 const parseFieldList = (text) =>
   (text ?? '')
@@ -52,7 +66,7 @@ function startAmazonScrape(_req, res, { url, keywords, maxPages, workers, fetchD
 }
 
 router.post('/scrape', (req, res) => {
-  const { platform, mode, url, customFields, containerClasses, allowInsecureTls, workers, keywords, maxPages, fetchDetails, fresh, quick } = req.body ?? {};
+  const { platform, mode, url, customFields, containerClasses, allowInsecureTls, workers, keywords, maxPages, fetchDetails, fresh, quick, skus } = req.body ?? {};
 
   if (platform === 'amazon') return startAmazonScrape(req, res, { url, keywords, maxPages, workers, fetchDetails, fresh });
 
@@ -77,6 +91,7 @@ router.post('/scrape', (req, res) => {
       allowInsecureTls: platform === 'wordpress' && allowInsecureTls === true,
       workers,
       quick: quick === true,
+      skus: parseSkuList(skus),
     });
   } catch (error) {
     return res.status(400).json({ error: error.message });
@@ -110,6 +125,7 @@ const startRerun = (original) => {
     fetchDetails: original.fetchDetails,
     freshSince: original.freshSince,
     quick: original.quick,
+    skus: original.skus,
   });
   startJob(job);
   return job;
@@ -251,13 +267,17 @@ router.get('/jobs/:id/export-media.zip', (req, res) => {
   if (positions === 'invalid') {
     return res.status(400).json({ error: 'positions must be "all" or a comma-separated list of image numbers, like 1,2,3.' });
   }
-  if (planMediaTasks(job, positions).length === 0) {
+  const folderMode = parseFolderMode(req.query.folder);
+  if (folderMode === 'invalid') {
+    return res.status(400).json({ error: 'folder must be "sku" or "title".' });
+  }
+  if (planMediaTasks(job, positions, folderMode).length === 0) {
     return res.status(400).json({ error: 'None of the products has an image at those numbers.' });
   }
 
   res.setHeader('Content-Type', 'application/zip');
   res.setHeader('Content-Disposition', `attachment; filename="media-${job.id}.zip"`);
-  streamMediaZip(job, res, positions);
+  streamMediaZip(job, res, positions, folderMode);
 });
 
 /** Tells the UI which products (if any) will have images trimmed to 250 for the Shopify import file. */
@@ -301,14 +321,14 @@ router.post('/probe', async (req, res) => {
 // ---------- Page 2: exact-inventory extraction ----------
 
 router.post('/inventory/scrape', (req, res) => {
-  const { url, workers } = req.body ?? {};
+  const { url, workers, skus } = req.body ?? {};
   if (!url || typeof url !== 'string') {
     return res.status(400).json({ error: 'A Shopify store URL is required.' });
   }
 
   let job;
   try {
-    job = createInventoryJob(url.trim(), workers);
+    job = createInventoryJob(url.trim(), workers, parseSkuList(skus));
   } catch (error) {
     return res.status(400).json({ error: error.message });
   }

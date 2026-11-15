@@ -333,3 +333,25 @@ export async function fetchProductsViaStoreApi(origin, { categorySlug = null, in
     return null;
   }
 }
+
+
+/**
+ * Looks products up by SKU through WooCommerce's public Store API (`?sku=A,B,C`). Returns null if the
+ * site doesn't expose that API, so the caller can say so instead of guessing.
+ */
+export async function fetchProductsBySkus(origin, skus, { insecure = false } = {}) {
+  const CHUNK = 40;
+  const found = [];
+  try {
+    for (let i = 0; i < skus.length; i += CHUNK) {
+      const chunk = skus.slice(i, i + CHUNK);
+      const batch = await fetchJson(`${origin}/wp-json/wc/store/v1/products?sku=${encodeURIComponent(chunk.join(','))}&per_page=100`, { insecure });
+      if (!Array.isArray(batch)) return null;
+      found.push(...batch.map(storeApiProductToProduct));
+      if (i + CHUNK < skus.length) await sleep(REQUEST_GAP_MS);
+    }
+    return found;
+  } catch {
+    return null;
+  }
+}
