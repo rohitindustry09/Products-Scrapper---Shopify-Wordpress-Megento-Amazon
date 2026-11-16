@@ -290,6 +290,96 @@
     return fields.slice(0, 30);
   }
 
+
+  // ---- "Custom field container classes": read EVERYTHING inside the named block(s), whatever the tags are ----
+  // Rows made of <div>/<span> cells, table rows, definition lists, list items and plain "Label: value" lines all work.
+  const READ_SKIP = new Set(['script', 'style', 'noscript', 'svg', 'img', 'picture', 'button', 'select', 'option', 'input', 'textarea', 'nav', 'iframe', 'video', 'audio', 'canvas', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'thead']);
+  const READ_INLINE = new Set(['a', 'abbr', 'b', 'bdi', 'br', 'cite', 'code', 'em', 'i', 'mark', 's', 'small', 'span', 'strong', 'sub', 'sup', 'u', 'time']);
+  const READ_COLLECTION = new Set(['table', 'tbody', 'tfoot', 'ul', 'ol', 'dl']);
+  const LABEL_LINE = /^([A-Za-z][A-Za-z0-9 /&()+.'-]{1,40}?)\s*:\s*(.+)$/;
+  const tagOf = (el) => el.tagName.toLowerCase();
+  const readKids = (el) => [...el.children].filter((c) => !READ_SKIP.has(tagOf(c)));
+  const kidsWithText = (el) => readKids(el).filter((c) => textOf(c));
+  const looseText = (el) => [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join(' ').replace(/\s+/g, ' ').replace(/^[:\-\u2013\s]+|[:\-\u2013\s]+$/g, '');
+
+  function addField(fields, label, value) {
+    const l = String(label || '').replace(/\s+/g, ' ').trim();
+    const v = String(value || '').replace(/\s+/g, ' ').trim();
+    if (!l || !v || fields.some((f) => f.base === l && f.value === v)) return;
+    const prior = fields.filter((f) => f.base === l).length;
+    fields.push({ base: l, label: prior ? `${l} (${prior + 1})` : l, value: v });
+  }
+
+  function addLine(fields, text) {
+    if (!text) return;
+    const m = text.match(LABEL_LINE);
+    if (m) { addField(fields, m[1], m[2]); return; }
+    addField(fields, `Feature ${fields.filter((f) => f.base.startsWith('Feature')).length + 1}`, text);
+  }
+
+  function isRow(el) {
+    if (READ_COLLECTION.has(tagOf(el))) return false;
+    const cells = kidsWithText(el);
+    return cells.length >= 2 && cells.length <= 4 && !looseText(el) && textOf(cells[0]).length <= 60;
+  }
+
+  function visit(el, fields) {
+    const tag = tagOf(el);
+    if (READ_SKIP.has(tag)) return;
+    if (tag === 'tr') {
+      const cells = [...el.children].filter((c) => /^(th|td)$/.test(tagOf(c)) && textOf(c));
+      if (cells.length >= 2) addField(fields, textOf(cells[0]), cells.slice(1).map(textOf).join(' '));
+      else if (cells.length === 1) addLine(fields, textOf(cells[0]));
+      return;
+    }
+    if (tag === 'dl') {
+      const terms = [...el.children].filter((c) => tagOf(c) === 'dt');
+      const defs = [...el.children].filter((c) => tagOf(c) === 'dd');
+      terms.forEach((dt, i) => { if (defs[i]) addField(fields, textOf(dt), textOf(defs[i])); });
+      return;
+    }
+    if (isRow(el) && ![...el.querySelectorAll('*')].some((n) => !READ_SKIP.has(tagOf(n)) && isRow(n))) {
+      const cells = kidsWithText(el);
+      addField(fields, textOf(cells[0]), cells.slice(1).map(textOf).join(' '));
+      return;
+    }
+    const withText = kidsWithText(el);
+    if (withText.length === 0 || (looseText(el) && withText.every((c) => READ_INLINE.has(tagOf(c))))) {
+      addLine(fields, textOf(el));
+      return;
+    }
+    const loose = looseText(el);
+    if (loose) addLine(fields, loose);
+    readKids(el).forEach((child) => visit(child, fields));
+  }
+
+  /** "product-dimensions-table, .specs" -> ['product-dimensions-table', 'specs'] */
+  const parseClasses = (value) => String(value || '').split(/[\n,]+/).map((c) => c.trim().replace(/^\./, '')).filter(Boolean);
+
+  function fieldsFromContainers(doc, classes) {
+    const names = parseClasses(classes);
+    if (names.length === 0) return [];
+    const selector = names.map((n) => `.${CSS.escape(n)}`).join(', ');
+    const fields = [];
+    [...doc.querySelectorAll(selector)].filter((el) => !(el.parentElement && el.parentElement.closest(selector))).forEach((el) => {
+      const clone = el.cloneNode(true);
+      clone.querySelectorAll('script, style, noscript, svg').forEach((n) => n.remove());
+      visit(clone, fields);
+    });
+    return fields.map(({ label, value }) => ({ label, value }));
+  }
+
+  /** Fields from the named containers first, then the generic scan; the same label+value is never listed twice. */
+  function collectFields(doc, classes) {
+    const seen = new Set();
+    return [...fieldsFromContainers(doc, classes), ...scanSpecs(doc)].filter((f) => {
+      const key = `${f.label.toLowerCase()}\u0000${f.value}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, 40);
+  }
+
   function breadcrumbs(doc, lds, productName) {
     const list = lds.find((n) => isType(n, 'BreadcrumbList'));
     let names = list ? [].concat(list.itemListElement ?? []).map((i) => i && (i.name || (i.item && i.item.name))).filter(Boolean) : [];
@@ -327,7 +417,7 @@
   };
 
   /** Reads one product from a page document. Returns null when the page doesn't look like a product page. */
-  function extractProduct(doc, pageUrl) {
+  function extractProduct(doc, pageUrl, options = {}) {
     const lds = readJsonLd(doc);
     const ld = lds.find((n) => isType(n, 'Product') || isType(n, 'ProductGroup'));
     const offer = ld ? offerOf(ld) : { price: null, currency: null, availability: null };
@@ -394,7 +484,7 @@
       tags: [],
       images,
       videos: [],
-      customFields: scanSpecs(doc),
+      customFields: collectFields(doc, options.classes),
       scrapedAt: new Date().toISOString(),
     };
   }
@@ -456,7 +546,7 @@
 
   let running = null;
 
-  async function runGeneric({ urls = null, pages = 1 }) {
+  async function runGeneric({ urls = null, pages = 1, classes = '' }) {
     if (running) return;
     running = { cancelled: false };
     ensureBar();
@@ -470,7 +560,7 @@
       if (!targets) {
         platform = 'generic';
         const cards = allCards();
-        const here = looksLikeProductPage() ? extractProduct(document, location.href) : null;
+        const here = looksLikeProductPage() ? extractProduct(document, location.href, { classes }) : null;
         if (here && cards.size < 2) {
           products.push(here);
           targets = [];
@@ -488,7 +578,7 @@
             const url = targets[cursor];
             cursor += 1;
             try {
-              const product = extractProduct(await fetchDoc(url), url);
+              const product = extractProduct(await fetchDoc(url), url, { classes });
               if (product) products.push(product); else failed += 1;
             } catch {
               failed += 1;
@@ -573,6 +663,9 @@
           background:#1d1a16; color:#f4efe6; border:1px solid #3d362e; border-radius:999px; padding:8px 10px 8px 18px;
           font:600 14px/1.2 system-ui, 'Segoe UI', sans-serif; box-shadow:0 10px 36px rgba(0,0,0,.4); }
         .count { margin-right:4px; white-space:nowrap; }
+        .classes { font:inherit; font-size:13px; font-weight:500; width:250px; max-width:100%; background:#14110e; color:#f4efe6; border:1px solid #4a4238; border-radius:999px; padding:9px 14px; }
+        .classes::placeholder { color:#9a907f; }
+        .classes:focus { outline:2px solid #e0a45c; outline-offset:1px; }
         .msg { font-weight:500; color:#cdc4b4; font-size:13px; max-width:360px; }
         .msg:empty { display:none; }
         button { font:inherit; font-size:13px; border:1px solid #4a4238; background:transparent; color:#f4efe6; border-radius:999px; padding:9px 14px; cursor:pointer; }
@@ -585,6 +678,7 @@
       </style>
       <div class="bar" role="toolbar" aria-label="Store Scraper">
         <span class="count"></span>
+        <input class="classes" type="text" spellcheck="false" placeholder="Field container class (e.g. product-dimensions-table)" aria-label="Custom field container classes" title="Optional: class name(s) of a block to read in full, such as the dimensions table. Separate several with commas.">
         <button class="all" type="button">Select all on page</button>
         <button class="clear" type="button">Clear</button>
         <button class="go" type="button">Scrape selected</button>
@@ -595,7 +689,7 @@
     document.documentElement.appendChild(host);
 
     const q = (selector) => root.querySelector(selector);
-    bar = { host, count: q('.count'), all: q('.all'), go: q('.go'), clear: q('.clear'), cancel: q('.cancel'), msg: q('.msg') };
+    bar = { host, count: q('.count'), classes: q('.classes'), all: q('.all'), go: q('.go'), clear: q('.clear'), cancel: q('.cancel'), msg: q('.msg') };
 
     bar.all.addEventListener('click', () => {
       allCards().forEach((card, key) => selected.add(key));
@@ -605,6 +699,12 @@
     bar.clear.addEventListener('click', () => { selected.clear(); markAll(); updateBar(''); });
     q('.x').addEventListener('click', closeBar);
     bar.cancel.addEventListener('click', () => { if (running) running.cancelled = true; });
+    try {
+      chrome.storage.local.get('containerClasses').then((saved) => { if (saved && saved.containerClasses && !bar.classes.value) bar.classes.value = saved.containerClasses; });
+    } catch { /* storage unavailable: the box just starts empty */ }
+    bar.classes.addEventListener('change', () => {
+      try { chrome.storage.local.set({ containerClasses: bar.classes.value.trim() }); } catch { /* ignore */ }
+    });
     bar.go.addEventListener('click', sendSelection);
   }
 
@@ -620,7 +720,7 @@
   function setBusy(text, cancellable = false, finished = false) {
     ensureBar();
     bar.count.textContent = 'Store Scraper';
-    bar.all.hidden = bar.clear.hidden = bar.go.hidden = true;
+    bar.all.hidden = bar.clear.hidden = bar.go.hidden = bar.classes.hidden = true;
     bar.cancel.hidden = !cancellable;
     bar.msg.textContent = text;
     if (finished) setTimeout(() => { if (!running) closeBar(); }, 6000);
@@ -669,13 +769,13 @@
 
     if (platform === 'generic') {
       stopSelecting();
-      runGeneric({ urls });
+      runGeneric({ urls, classes: bar.classes.value });
       return;
     }
 
     bar.go.disabled = true;
     updateBar('Starting…');
-    chrome.runtime.sendMessage({ type: 'scrape-selection', platform, urls }, (response) => {
+    chrome.runtime.sendMessage({ type: 'scrape-selection', platform, urls, containerClasses: bar.classes.value.trim() }, (response) => {
       if (chrome.runtime.lastError || !response) {
         updateBar(`Couldn't reach the extension: ${chrome.runtime.lastError ? chrome.runtime.lastError.message : 'no answer'}`);
         bar.go.disabled = false;

@@ -60,7 +60,8 @@ function render() {
   $('row-pages').hidden = !info || !(platform === 'amazon' || !known);
   $('pages-label').textContent = platform === 'amazon' ? 'Result pages (1–7)' : 'Pages to scan (follows "Next")';
   $('row-details').hidden = platform !== 'amazon';
-  $('row-quick').hidden = platform === 'amazon' || !known;
+  $('row-quick').hidden = platform === 'amazon' || !known || Boolean($('classes').value.trim());
+  $('row-classes').hidden = platform === 'amazon';
 }
 
 async function openDashboard(jobId) {
@@ -71,7 +72,10 @@ async function openDashboard(jobId) {
 async function runKnown(body) {
   say('Starting…');
   try {
-    const { jobId } = await startScrape({ ...body, quick: $('quick').checked });
+    const classes = $('classes').value.trim();
+    const extra = body.platform === 'amazon' ? {} : { containerClasses: classes };
+    // Quick mode skips custom fields, so a container class always means a full read.
+    const { jobId } = await startScrape({ ...body, ...extra, quick: $('quick').checked && !classes });
     await openDashboard(jobId);
   } catch (error) {
     say(error.message, 'bad');
@@ -79,7 +83,7 @@ async function runKnown(body) {
 }
 
 function runInPage(options) {
-  chrome.scripting.executeScript({ target: { tabId: tab.id }, func: (opts) => window.__ssScraper.scrapeGeneric(opts), args: [options] })
+  chrome.scripting.executeScript({ target: { tabId: tab.id }, func: (opts) => window.__ssScraper.scrapeGeneric(opts), args: [{ ...options, classes: $('classes').value.trim() }] })
     .then(() => window.close())
     .catch((error) => say(`Couldn't start on this page: ${error.message}`, 'bad'));
 }
@@ -103,6 +107,7 @@ async function init() {
   $('quick').checked = settings.quick;
   $('details').checked = settings.amazonDetails;
   $('pages').value = settings.amazonPages;
+  $('classes').value = settings.containerClasses;
   $('server').value = settings.serverUrl;
 
   checkServer(settings.serverUrl).then((ok) => {
@@ -117,6 +122,8 @@ async function init() {
 }
 
 $('platform').addEventListener('change', render);
+$('classes').addEventListener('input', render);
+$('classes').addEventListener('change', () => saveSettings({ containerClasses: $('classes').value.trim() }));
 $('quick').addEventListener('change', () => saveSettings({ quick: $('quick').checked }));
 $('details').addEventListener('change', () => saveSettings({ amazonDetails: $('details').checked }));
 $('pages').addEventListener('change', () => saveSettings({ amazonPages: Math.min(Math.max(Number($('pages').value) || 1, 1), 7) }));
