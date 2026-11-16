@@ -335,3 +335,41 @@ export async function fetchProductDetail(cardProduct) {
 
 /** Polite, slightly randomised pause between Amazon requests. */
 export const amazonPause = (baseMs = 1800) => sleep(baseMs + Math.floor(Math.random() * 1200));
+
+
+const ASIN_FROM_PATH = /\/(?:dp|product|aw\/d)\/([A-Z0-9]{10})(?:[/?#]|$)/i;
+
+/** "https://www.amazon.in/Some-Title/dp/B0ABC12345/ref=..." -> "B0ABC12345" (or null). */
+export function asinFromUrl(url) {
+  try {
+    return new URL(url).pathname.match(ASIN_FROM_PATH)?.[1]?.toUpperCase() ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** A bare product the detail fetch can fill in: used when only the product link is known (no search-card data). */
+export function cardFromAsin(origin, asin) {
+  return {
+    platform: 'amazon',
+    productId: asin,
+    name: '',
+    url: `${origin}/dp/${asin}`,
+    sku: asin,
+    descriptionHtml: '',
+    shortDescription: '',
+    currency: currencyFor(origin),
+    price: null,
+    compareAtPrice: null,
+    availability: null,
+    isOutOfStock: null,
+    stockQuantity: null,
+    vendor: null,
+    categories: [],
+    tags: [],
+    images: [],
+    videos: [],
+    customFields: [],
+    scrapedAt: new Date().toISOString(),
+  };
+}

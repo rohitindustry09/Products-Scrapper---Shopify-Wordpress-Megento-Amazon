@@ -236,3 +236,10 @@ export function fetchProductsBySkus(origin, skus, stockFields, onProgress) {
   const list = skus.map((sku) => `"${String(sku).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`).join(', ');
   return paginateProducts(origin, `filter: {sku: {in: [${list}]}}`, stockFields, onProgress);
 }
+
+
+/** Only the products whose url_key (the last part of the product link, without ".html") is in the list. */
+export function fetchProductsByUrlKeys(origin, urlKeys, stockFields, onProgress) {
+  const list = urlKeys.map((key) => `"${String(key).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`).join(', ');
+  return paginateProducts(origin, `filter: {url_key: {in: [${list}]}}`, stockFields, onProgress);
+}

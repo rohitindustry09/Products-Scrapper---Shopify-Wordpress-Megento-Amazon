@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Store Scraper</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="pop">
+    <header class="head">
+      <span class="mark" aria-hidden="true">&#9670;</span>
+      <h1>Store Scraper</h1>
+      <span class="dot" id="server-dot" role="img" aria-label="Dashboard connection"></span>
+    </header>
+
+    <section class="found" aria-live="polite">
+      <p class="found__site" id="site">Reading this page&hellip;</p>
+      <p class="found__what" id="what"></p>
+    </section>
+
+    <div class="actions">
+      <button type="button" class="btn btn--primary" id="btn-page" disabled>Scrape this page</button>
+      <button type="button" class="btn" id="btn-select" disabled>Select products on this page</button>
+      <button type="button" class="btn btn--ghost" id="btn-store" hidden>Scrape the entire store</button>
+    </div>
+    <p class="hint" id="hint"></p>
+
+    <fieldset class="opts">
+      <label class="row" id="row-platform">
+        <span>Site type</span>
+        <select id="platform">
+          <option value="auto">Auto-detect</option>
+          <option value="shopify">Shopify</option>
+          <option value="wordpress">WooCommerce / WordPress</option>
+          <option value="magento">Magento</option>
+          <option value="amazon">Amazon</option>
+          <option value="generic">Any other website</option>
+        </select>
+      </label>
+      <label class="row" id="row-pages">
+        <span id="pages-label">Pages to scan</span>
+        <input type="number" id="pages" min="1" max="7" inputmode="numeric">
+      </label>
+      <label class="check" id="row-quick">
+        <input type="checkbox" id="quick">
+        <span>Quick mode <em>(titles, prices, descriptions, images only)</em></span>
+      </label>
+      <label class="check" id="row-details" hidden>
+        <input type="checkbox" id="details">
+        <span>Open each Amazon product page <em>(slower, may be blocked)</em></span>
+      </label>
+    </fieldset>
+
+    <p class="msg" id="msg" role="status"></p>
+
+    <details class="server">
+      <summary>Dashboard address</summary>
+      <div class="server__row">
+        <input type="text" id="server" spellcheck="false" aria-label="Dashboard address">
+        <button type="button" class="btn btn--small" id="save">Save</button>
+      </div>
+      <p class="hint">The dashboard must be running: <code>npm run dashboard</code></p>
+    </details>
+  </main>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

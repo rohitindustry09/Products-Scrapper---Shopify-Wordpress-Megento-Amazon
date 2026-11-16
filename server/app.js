@@ -19,6 +19,8 @@ process.on('unhandledRejection', (reason) => {
 });
 
 const app = express();
+// The extension posts whole product lists (descriptions + image links), which can be several MB.
+app.use('/api/import', express.json({ limit: '40mb' }));
 app.use(express.json({ limit: '1mb' }));
 app.use('/api', router);
 app.use(express.static(path.join(__dirname, '..', 'public')));

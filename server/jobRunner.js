@@ -5,6 +5,7 @@ import * as shopify from './engines/shopify.js';
 import * as wordpress from './engines/wordpress.js';
 import * as magento from './engines/magento.js';
 import * as amazon from './engines/amazon.js';
+import { runSelectionJob } from './selectionRunner.js';
 
 // How many newly-cached products to accumulate before writing the product
 // cache to disk — balances durability (a rate-limited run like "474/3280,
@@ -554,7 +555,7 @@ const RUNNERS = {
 
 /** Fire-and-forget: caller gets the job back immediately and polls its status. */
 export function startJob(job) {
-  const run = RUNNERS[job.platform];
+  const run = job.urls?.length ? runSelectionJob : RUNNERS[job.platform];
   if (!run) throw new Error(`Unknown platform: ${job.platform}`);
 
   // Checkpoint the job record right away: if the server dies mid-run, the

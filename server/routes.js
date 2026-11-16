@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { createJob, getJob, listJobs, paginateResults, findCachedJob, clampWorkers, deleteJob, deleteAllJobs } from './store.js';
+import { persistJob, createJob, getJob, listJobs, paginateResults, findCachedJob, clampWorkers, deleteJob, deleteAllJobs } from './store.js';
 import { startJob } from './jobRunner.js';
 import { buildJobCsv } from './csvExport.js';
 import { buildShopifyImportCsv } from './shopifyImportCsv.js';
@@ -8,12 +8,14 @@ import { probeShopifyStore, resolveStoreOrigin } from './engines/shopify.js';
 import { probeWooCommerceRestApi, resolveOrigin } from './engines/wordpress.js';
 import { probeIsMagento, resolveOrigin as magentoResolveOrigin } from './engines/magento.js';
 import { parseKeywordInput, MAX_SEARCH_PAGES } from './engines/amazon.js';
+import { createImportJob, MAX_IMPORTED_PRODUCTS } from './importJob.js';
+import { streamExtensionZip } from './extensionZip.js';
 import { createInventoryJob, startInventoryJob, getInventoryJob, listInventoryJobs, paginateInventory, cancelInventoryJob, resumeInventoryJob, deleteInventoryJob, deleteAllInventoryJobs } from './inventoryJob.js';
 
 export const router = Router();
 
 const ALLOWED_PLATFORMS = new Set(['shopify', 'wordpress', 'magento', 'amazon']);
-const ALLOWED_MODES = new Set(['store', 'url', 'keywords']);
+const ALLOWED_MODES = new Set(['store', 'url', 'keywords', 'selection']);
 // Amazon blocks fast/parallel traffic, so it gets far fewer workers than a store API.
 const AMAZON_DEFAULT_WORKERS = 2;
 const AMAZON_MAX_WORKERS = 4;
@@ -32,6 +34,29 @@ const parseSkuList = (text) => {
   return skus.slice(0, 500);
 };
 
+// Product-page links picked by the caller. Only http(s), de-duplicated (ignoring #fragments), capped.
+const MAX_SELECTED_URLS = 500;
+const parseUrlList = (value) => {
+  const list = Array.isArray(value) ? value : String(value ?? '').split(/[\n\r]+/);
+  const seen = new Set();
+  const urls = [];
+  for (const raw of list) {
+    let url;
+    try {
+      url = new URL(String(raw).trim());
+    } catch {
+      continue;
+    }
+    if (!/^https?:$/.test(url.protocol)) continue;
+    url.hash = '';
+    const key = url.href;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    urls.push(key);
+  }
+  return urls.slice(0, MAX_SELECTED_URLS);
+};
+
 const parseFieldList = (text) =>
   (text ?? '')
     .split('\n')
@@ -44,6 +69,25 @@ const parseClassList = (text) =>
     .split(/[\n,]/)
     .map((name) => name.trim())
     .filter(Boolean);
+
+function startSelectionScrape(res, { platform, urls, customFields, containerClasses, allowInsecureTls, workers, quick }) {
+  if (!ALLOWED_PLATFORMS.has(platform)) {
+    return res.status(400).json({ error: 'platform must be "shopify", "wordpress", "magento" or "amazon".' });
+  }
+  const job = createJob({
+    platform,
+    mode: 'selection',
+    inputUrl: new URL(urls[0]).origin,
+    urls,
+    requestedFields: parseFieldList(customFields),
+    containerClasses: parseClassList(containerClasses),
+    allowInsecureTls: platform === 'wordpress' && allowInsecureTls === true,
+    quick: quick === true && platform !== 'amazon',
+    workers: platform === 'amazon' ? Math.min(clampWorkers(workers ?? AMAZON_DEFAULT_WORKERS), AMAZON_MAX_WORKERS) : workers,
+  });
+  startJob(job);
+  return res.status(202).json({ jobId: job.id });
+}
 
 function startAmazonScrape(_req, res, { url, keywords, maxPages, workers, fetchDetails, fresh }) {
   const parsed = parseKeywordInput(keywords, url);
@@ -66,7 +110,12 @@ function startAmazonScrape(_req, res, { url, keywords, maxPages, workers, fetchD
 }
 
 router.post('/scrape', (req, res) => {
-  const { platform, mode, url, customFields, containerClasses, allowInsecureTls, workers, keywords, maxPages, fetchDetails, fresh, quick, skus } = req.body ?? {};
+  const { platform, mode, url, customFields, containerClasses, allowInsecureTls, workers, keywords, maxPages, fetchDetails, fresh, quick, skus, urls } = req.body ?? {};
+
+  const selectedUrls = parseUrlList(urls);
+  if (selectedUrls.length > 0) {
+    return startSelectionScrape(res, { platform, urls: selectedUrls, customFields, containerClasses, allowInsecureTls, workers, quick });
+  }
 
   if (platform === 'amazon') return startAmazonScrape(req, res, { url, keywords, maxPages, workers, fetchDetails, fresh });
 
@@ -126,6 +175,7 @@ const startRerun = (original) => {
     freshSince: original.freshSince,
     quick: original.quick,
     skus: original.skus,
+    urls: original.urls,
   });
   startJob(job);
   return job;
@@ -134,6 +184,7 @@ const startRerun = (original) => {
 router.post('/jobs/:id/retry-failed', (req, res) => {
   const original = getJob(req.params.id);
   if (!original) return res.status(404).json({ error: 'Job not found.' });
+  if (original.mode === 'import') return res.status(400).json({ error: 'Products read by the extension cannot be retried from the dashboard. Run the extension on the page again.' });
   if (original.failedCount === 0) return res.status(400).json({ error: 'This job has no failed products to retry.' });
   res.status(202).json({ jobId: startRerun(original).id });
 });
@@ -154,6 +205,7 @@ router.post('/jobs/:id/cancel', (req, res) => {
 router.post('/jobs/:id/resume', (req, res) => {
   const original = getJob(req.params.id);
   if (!original) return res.status(404).json({ error: 'Job not found.' });
+  if (original.mode === 'import') return res.status(400).json({ error: 'Products read by the extension cannot be resumed here. Run the extension on the page again.' });
   if (!['cancelled', 'interrupted', 'error'].includes(original.status)) {
     return res.status(400).json({ error: 'Only a cancelled, interrupted, or failed job can be resumed.' });
   }
@@ -177,6 +229,37 @@ router.delete('/jobs', async (_req, res, next) => {
   } catch (error) {
     next(error);
   }
+});
+
+/** Products the browser extension read straight from any website: stored as a finished job. */
+router.post('/import', async (req, res, next) => {
+  try {
+    const { url, products, unreadable } = req.body ?? {};
+    if (!Array.isArray(products) || products.length === 0) {
+      return res.status(400).json({ error: 'No products were sent.' });
+    }
+    if (products.length > MAX_IMPORTED_PRODUCTS) {
+      return res.status(400).json({ error: `Too many products in one go (limit ${MAX_IMPORTED_PRODUCTS}).` });
+    }
+    let job;
+    try {
+      job = createImportJob({ pageUrl: url, products, unreadable });
+    } catch {
+      return res.status(400).json({ error: 'A valid page address (http or https) is required.' });
+    }
+    if (job.products.length === 0) {
+      return res.status(400).json({ error: 'None of the products had a usable title.' });
+    }
+    await persistJob(job);
+    return res.status(201).json({ jobId: job.id, count: job.products.length });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+/** The browser extension as a ZIP, pointed at whichever address the dashboard is being reached on. */
+router.get('/extension.zip', (req, res, next) => {
+  streamExtensionZip(req, res).catch(next);
 });
 
 router.get('/jobs', (_req, res) => {

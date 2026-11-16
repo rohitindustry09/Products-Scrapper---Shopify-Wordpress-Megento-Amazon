@@ -154,13 +154,13 @@ function wirePanel(panel) {
 
 // ---------- Active job panel ----------
 
-const PLATFORM_LABELS = { shopify: 'Shopify', wordpress: 'WordPress', magento: 'Magento', amazon: 'Amazon' };
+const PLATFORM_LABELS = { shopify: 'Shopify', wordpress: 'WordPress', magento: 'Magento', amazon: 'Amazon', generic: 'Website' };
 
 function renderJobStatus(job) {
   $('#job-panel').hidden = false;
   const jobTarget = job.platform === 'amazon' && job.keywords?.length
     ? job.keywords.join(', ')
-    : (job.skus?.length ? `${job.inputUrl} \u00b7 ${job.skus.length} SKU${job.skus.length === 1 ? '' : 's'}` : job.inputUrl);
+    : (job.urls?.length ? `${job.inputUrl} \u00b7 ${job.urls.length} selected` : (job.skus?.length ? `${job.inputUrl} \u00b7 ${job.skus.length} SKU${job.skus.length === 1 ? '' : 's'}` : job.inputUrl));
   $('#job-title').textContent = `${PLATFORM_LABELS[job.platform] ?? job.platform} — ${jobTarget}`;
   $('#job-status').textContent = job.statusMessage;
   $('#job-scraped').textContent = job.scrapedCount;
@@ -445,8 +445,8 @@ async function loadHistory() {
     row.className = 'history-item';
     const failedBit = job.failedCount > 0 ? ` · <span style="color:var(--danger)">${job.failedCount} failed</span>` : '';
     row.innerHTML = `
-      <span class="history-item__platform ${job.platform}">${job.platform}</span>
-      <span class="history-item__url">${job.platform === 'amazon' && job.keywords?.length ? job.keywords.join(', ') : job.inputUrl}</span>
+      <span class="history-item__platform ${job.platform}">${PLATFORM_LABELS[job.platform] ?? job.platform}</span>
+      <span class="history-item__url">${job.platform === 'amazon' && job.keywords?.length ? job.keywords.join(', ') : (job.urls?.length ? `${job.inputUrl} \u00b7 ${job.urls.length} selected` : job.inputUrl)}</span>
       <span class="history-item__status">${job.scrapedCount}/${job.totalDiscovered || '?'} · ${job.status}${failedBit}</span>
     `;
     row.addEventListener('click', () => watchJob(job.id, { scroll: true }));
@@ -539,8 +539,10 @@ $('#resume-btn').addEventListener('click', async (event) => {
 });
 
 (async function reattachToLastJob() {
-  let jobId = null;
-  try { jobId = localStorage.getItem('scraper.activeJobId'); } catch { /* ignore */ }
+  // The browser extension opens the dashboard as /?job=<id> right after it starts a scrape.
+  let jobId = new URLSearchParams(location.search).get('job');
+  if (jobId) history.replaceState(null, '', location.pathname);
+  if (!jobId) { try { jobId = localStorage.getItem('scraper.activeJobId'); } catch { /* ignore */ } }
   if (!jobId) return;
   try {
     await api(`/jobs/${jobId}`);

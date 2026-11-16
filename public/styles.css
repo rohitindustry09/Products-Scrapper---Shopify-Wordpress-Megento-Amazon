@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&display=swap');
-
 /* =========================================================================
    Design system — the ONE stylesheet for both pages.
    Tokens first (colour, space, radius, motion); everything below reads them.
@@ -549,3 +547,20 @@ code { font-family: var(--font-mono); }
 .chip input:focus-visible + span { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .btn[aria-disabled='true'] { opacity: 0.45; pointer-events: none; cursor: not-allowed; }
 .seg--inline { display: inline-flex; }
+.history-item__platform.generic { color: var(--text-dim); }
+.panel--generic .panel__badge { color: var(--text-dim); }
+
+/* ---------- Extension install dialog ---------- */
+.ext-modal { text-align: left; max-width: 540px; max-height: calc(100vh - 32px); overflow-y: auto; }
+.ext-modal h2 { text-align: left; }
+.ext-steps { margin: 0 0 var(--space-4); padding-left: 22px; color: var(--text-dim); font-size: 0.9rem; line-height: 1.55; }
+.ext-steps li { margin-bottom: var(--space-3); }
+.ext-steps strong { color: var(--text); }
+.ext-steps .btn { margin-top: 6px; }
+.ext-download { width: 100%; min-height: 52px; font-size: 1rem; gap: var(--space-3); flex: none; }
+.ext-download svg { flex: none; }
+.ext-download__note { margin: var(--space-2) 0 var(--space-4) !important; text-align: center; font-size: 0.8rem !important; color: var(--text-faint) !important; }
+.ext-steps code, .ext-modal .inv-modal__esc code { font-size: 0.82em; background: var(--surface-2); color: var(--accent-text); padding: 1px 5px; border-radius: 4px; }
+#ext-copied { margin-left: 8px; color: var(--ok); font-size: 0.82rem; }
+.ext-actions { display: flex; justify-content: flex-end; }
+.ext-modal .inv-modal__esc { text-align: left; }
