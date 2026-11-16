@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Store Scraper results</title>
+<link rel="stylesheet" href="results.css">
+</head>
+<body>
+<header>
+  <h1 id="title">Store Scraper</h1>
+  <p id="sub"></p>
+</header>
+<main>
+  <section class="toolbar">
+    <input id="search" type="search" placeholder="Search name, SKU, vendor…" aria-label="Search products">
+    <button id="csv">Export CSV</button>
+    <button id="shopify">Shopify import CSV</button>
+    <button id="mediaBtn">Export media ZIP</button>
+    <button id="del" class="ghost">Delete this run</button>
+  </section>
+  <section id="media" hidden>
+    <label>Image positions <input id="positions" value="all" size="10" title='"all" or e.g. 1,2,3'></label>
+    <label>Folder name
+      <select id="folder"><option value="sku">SKU</option><option value="title">Product title</option></select>
+    </label>
+    <button id="mediaGo">Download ZIP</button>
+    <span id="mediaMsg" role="status"></span>
+  </section>
+  <section id="grid" class="grid"></section>
+  <section id="runs"></section>
+</main>
+<script src="results.js"></script>
+</body>
+</html>

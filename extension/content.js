@@ -661,12 +661,12 @@
         return;
       }
 
-      setBusy(`Sending ${products.length} products to the dashboard…`);
+      setBusy(`Saving ${products.length} products…`);
       const response = await new Promise((resolve) => {
-        chrome.runtime.sendMessage({ type: 'import-products', url: location.href, products, unreadable: failed }, (r) => resolve(r || { ok: false, error: (chrome.runtime.lastError && chrome.runtime.lastError.message) || 'No answer from the extension.' }));
+        chrome.runtime.sendMessage({ type: 'save-run', url: location.href, products, unreadable: failed }, (r) => resolve(r || { ok: false, error: (chrome.runtime.lastError && chrome.runtime.lastError.message) || 'No answer from the extension.' }));
       });
       if (response.ok) {
-        setBusy(`Done: ${products.length} products${failed ? `, ${failed} unreadable` : ''}. Opening the dashboard…`);
+        setBusy(`Done: ${products.length} products${failed ? `, ${failed} unreadable` : ''}. Opening the results…`);
         setTimeout(closeBar, 1800);
       } else {
         setBusy(response.error, false, true);
@@ -698,7 +698,8 @@
     if (layer) return;
     const host = document.createElement('div');
     host.id = '__ss-overlay';
-    host.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;overflow:visible;z-index:2147483646;pointer-events:none;';
+    // !important on every declaration: themes often hide empty <div>s (div:empty { display:none }) or restyle divs.
+    host.style.cssText = 'display:block!important;visibility:visible!important;opacity:1!important;position:absolute!important;left:0!important;top:0!important;width:0!important;height:0!important;overflow:visible!important;z-index:2147483646!important;pointer-events:none!important;';
     const root = host.attachShadow({ mode: 'open' });
     root.innerHTML = `
       <style>
@@ -797,7 +798,7 @@
     if (bar) return;
     const host = document.createElement('div');
     host.id = HOST_ID;
-    host.style.cssText = 'position:fixed;left:0;right:0;bottom:18px;display:flex;justify-content:center;z-index:2147483647;pointer-events:none;';
+    host.style.cssText = 'display:flex!important;visibility:visible!important;opacity:1!important;position:fixed!important;left:0!important;right:0!important;bottom:18px!important;justify-content:center!important;z-index:2147483647!important;pointer-events:none!important;';
     const root = host.attachShadow({ mode: 'open' });
     root.innerHTML = `
       <style>
@@ -901,26 +902,8 @@
     if (selected.size === 0) return;
     const urls = [...selected];
 
-    if (platform === 'generic') {
-      stopSelecting();
-      runGeneric({ urls });
-      return;
-    }
-
-    bar.go.disabled = true;
-    updateBar('Starting…');
-    chrome.runtime.sendMessage({ type: 'scrape-selection', platform, urls }, (response) => {
-      if (chrome.runtime.lastError || !response) {
-        updateBar(`Couldn't reach the extension: ${chrome.runtime.lastError ? chrome.runtime.lastError.message : 'no answer'}`);
-        bar.go.disabled = false;
-      } else if (!response.ok) {
-        updateBar(response.error);
-        bar.go.disabled = false;
-      } else {
-        updateBar('Started. Opening the dashboard…');
-        setTimeout(closeBar, 1200);
-      }
-    });
+    stopSelecting();
+    runGeneric({ urls });
   }
 
   function startSelection(forcedPlatform) {

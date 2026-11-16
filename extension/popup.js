@@ -80,19 +80,10 @@ function showServer() {
     : 'Set automatically from the dashboard this extension was downloaded from. Change it only if the dashboard moves.';
 }
 
-async function openDashboard(jobId) {
-  await chrome.tabs.create({ url: dashboardUrl(settings.serverUrl, jobId) });
-  window.close();
-}
-
-async function runKnown(body) {
-  say('Starting…');
-  try {
-    const { jobId } = await startScrape({ ...body, quick: $('quick').checked });
-    await openDashboard(jobId);
-  } catch (error) {
-    say(error.message, 'bad');
-  }
+function runKnown(body) {
+  // Everything is read live in the page; results open in the extension's own results page.
+  if (body.urls) return runInPage({ urls: body.urls });
+  runInPage({ pages: body.mode === 'store' ? 50 : (Number($('pages').value) || 1) });
 }
 
 function runInPage(options) {

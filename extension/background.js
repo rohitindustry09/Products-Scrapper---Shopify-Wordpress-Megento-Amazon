@@ -1,33 +1,32 @@
-import { getSettings, startScrape, importProducts, dashboardUrl } from './api.js';
+const MAX_RUNS = 30;
 
-// Both actions come from the on-page bar (the popup is already closed by then), so this worker talks to the
-// dashboard and opens it on the new job.
-async function openJob(jobId) {
-  const { serverUrl } = await getSettings();
-  await chrome.tabs.create({ url: dashboardUrl(serverUrl, jobId) });
+/** Saves one finished scrape in the extension's own storage and returns its id. */
+async function saveRun({ url, products, unreadable }) {
+  const id = String(Date.now());
+  let host = url;
+  try { host = new URL(url).hostname; } catch { /* keep raw */ }
+  const run = { id, url, host, createdAt: new Date().toISOString(), unreadable: unreadable || 0, products };
+  const { runs = [] } = await chrome.storage.local.get('runs');
+  const kept = [{ id, host, url, createdAt: run.createdAt, count: products.length }, ...runs].slice(0, MAX_RUNS);
+  const dropped = runs.slice(MAX_RUNS - 1).map((r) => `run:${r.id}`);
+  await chrome.storage.local.set({ runs: kept, [`run:${id}`]: run });
+  if (dropped.length) await chrome.storage.local.remove(dropped);
+  return id;
 }
 
 const HANDLERS = {
-  // A known store type (Shopify / WooCommerce / Magento / Amazon): the dashboard scrapes the chosen product links.
-  async 'scrape-selection'(message) {
-    const { jobId } = await startScrape({ platform: message.platform, urls: message.urls });
-    await openJob(jobId);
-    return { jobId };
-  },
-  // Any other website: the page already read the products; the dashboard just stores them as a job.
-  async 'import-products'(message) {
-    const { jobId } = await importProducts({ url: message.url, products: message.products, unreadable: message.unreadable });
-    await openJob(jobId);
-    return { jobId };
+  async 'save-run'(message) {
+    const runId = await saveRun(message);
+    await chrome.tabs.create({ url: chrome.runtime.getURL(`results.html?run=${runId}`) });
+    return { runId };
   },
 };
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   const handler = HANDLERS[message?.type];
   if (!handler) return false;
-
   handler(message)
     .then((result) => sendResponse({ ok: true, ...result }))
     .catch((error) => sendResponse({ ok: false, error: error.message }));
-  return true; // keep the channel open for the async response
+  return true;
 });
