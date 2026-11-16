@@ -10,9 +10,7 @@ async function openJob(jobId) {
 const HANDLERS = {
   // A known store type (Shopify / WooCommerce / Magento / Amazon): the dashboard scrapes the chosen product links.
   async 'scrape-selection'(message) {
-    const containerClasses = String(message.containerClasses || '');
-    // Custom fields are skipped by Quick mode, so a container class always means a full read.
-    const { jobId } = await startScrape({ platform: message.platform, urls: message.urls, containerClasses, quick: containerClasses ? false : undefined });
+    const { jobId } = await startScrape({ platform: message.platform, urls: message.urls });
     await openJob(jobId);
     return { jobId };
   },

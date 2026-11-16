@@ -1,6 +1,6 @@
 // Talks to the Store Scraper dashboard server (default http://localhost:4173). Shared by the popup and the background worker.
 
-export const DEFAULT_SETTINGS = { serverUrl: 'http://localhost:4173', quick: false, amazonPages: 3, amazonDetails: false, containerClasses: '' };
+export const DEFAULT_SETTINGS = { serverUrl: 'http://localhost:4173', quick: false, amazonPages: 3, amazonDetails: false };
 
 export async function getSettings() {
   const saved = await chrome.storage.local.get(Object.keys(DEFAULT_SETTINGS));

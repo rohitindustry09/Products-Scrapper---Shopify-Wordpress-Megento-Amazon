@@ -21,6 +21,8 @@
  *    they still line up as distinct CSV columns.
  */
 
+import { detectMeasurementFields } from './specBlocks.js';
+
 const collapseWhitespace = (text) => text.replace(/\s+/g, ' ').trim();
 
 // "Label: value" / "Label : value" (note the space-before-colon case from
@@ -114,7 +116,9 @@ function isRowShape($, el) {
   const cells = textChildren($, el);
   if (cells.length < 2 || cells.length > MAX_ROW_CELLS) return false;
   if (ownText($, el)) return false;
-  return textOf($, cells[0]).length <= MAX_LABEL_LENGTH;
+  const first = textOf($, cells[0]);
+  if (/:\s*\S/.test(first)) return false; // "Height: 7 inches" is a whole line, not a label cell
+  return first.length <= MAX_LABEL_LENGTH;
 }
 
 const containsRow = ($, el) =>
@@ -235,6 +239,20 @@ export function extractCustomFields($, { autoScopeSelectors = [], containerClass
       seen.add(key);
       pushField(fields, baseLabel, value);
     }
+  }
+
+  // Measurement block (Height / Width / Weight ...): found by pattern, so no class name is needed. It's read as a
+  // whole, wherever on the page it sits, and anything already captured above isn't listed twice.
+  const measurementFields = detectMeasurementFields($, (block) => {
+    const read = [];
+    const $block = $(block).clone();
+    $block.find(NOISE_BLOCK_SELECTOR).remove();
+    readContainerContent($, $block, read, 'Feature');
+    return read.map(({ label, value }) => ({ label, value }));
+  });
+  for (const { label, value } of measurementFields) {
+    if (fields.some((f) => f.baseLabel.toLowerCase() === label.toLowerCase())) continue; // already captured: first source wins
+    pushField(fields, label, value);
   }
 
   return fields.map(({ label, value }) => ({ label, value }));

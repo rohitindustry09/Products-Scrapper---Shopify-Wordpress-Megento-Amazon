@@ -45,10 +45,6 @@ select { max-width: 190px; }
 .check input { margin-top: 3px; accent-color: var(--accent-text); }
 .check em { color: var(--faint); font-style: normal; }
 
-.field { display: grid; gap: 4px; }
-.field > span { color: var(--dim); }
-.field input { width: 100%; }
-.field small { color: var(--faint); font-size: 12px; line-height: 1.4; }
 .msg { min-height: 18px; margin: 10px 0 0; font-size: 13px; color: var(--dim); }
 .msg.bad { color: var(--bad); }
 .msg.ok { color: var(--ok); }

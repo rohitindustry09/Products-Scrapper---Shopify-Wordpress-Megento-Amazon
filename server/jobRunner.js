@@ -54,7 +54,7 @@ const writeSite = (job, siteKey) => (job.quick ? `${siteKey}~quick` : siteKey);
 
 // Bump when the field extractor improves, so products cached by an older version (with missing
 // custom fields) are fetched again instead of being served stale.
-const PRODUCT_PARSER_VERSION = 2;
+const PRODUCT_PARSER_VERSION = 3;
 
 async function cachedFor(job, platform, siteKey, url) {
   const sites = job.quick ? [writeSite(job, siteKey), siteKey] : [siteKey];

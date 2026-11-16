@@ -8,9 +8,6 @@
 
   const ASIN = /\/(?:dp|product|aw\/d)\/([A-Z0-9]{10})(?:[/?#]|$)/i;
   const HOST_ID = '__ss-host';
-  const STYLE_ID = '__ss-style';
-  const HOVER = '__ss-hover';
-  const PICKED = '__ss-picked';
   const MAX_TARGETS = 500;
   const FETCH_LANES = 3;
   const FETCH_GAP_MS = 150;
@@ -136,7 +133,7 @@
   let platform = 'generic';
   let keyCache = new WeakMap();
   const config = () => PLATFORMS[platform];
-  const inOurUi = (node) => Boolean(node.closest && node.closest(`#${HOST_ID}`));
+  const inOurUi = (node) => Boolean(node.closest && node.closest(`#${HOST_ID}, #__ss-overlay`));
 
   function keyOf(a) {
     if (keyCache.has(a)) return keyCache.get(a);
@@ -291,7 +288,7 @@
   }
 
 
-  // ---- "Custom field container classes": read EVERYTHING inside the named block(s), whatever the tags are ----
+  // ---- Block reader: reads rows made of any tags (<div>/<span> cells, table rows, <dl>, list items, plain lines) ----
   // Rows made of <div>/<span> cells, table rows, definition lists, list items and plain "Label: value" lines all work.
   const READ_SKIP = new Set(['script', 'style', 'noscript', 'svg', 'img', 'picture', 'button', 'select', 'option', 'input', 'textarea', 'nav', 'iframe', 'video', 'audio', 'canvas', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'thead']);
   const READ_INLINE = new Set(['a', 'abbr', 'b', 'bdi', 'br', 'cite', 'code', 'em', 'i', 'mark', 's', 'small', 'span', 'strong', 'sub', 'sup', 'u', 'time']);
@@ -320,7 +317,7 @@
   function isRow(el) {
     if (READ_COLLECTION.has(tagOf(el))) return false;
     const cells = kidsWithText(el);
-    return cells.length >= 2 && cells.length <= 4 && !looseText(el) && textOf(cells[0]).length <= 60;
+    return cells.length >= 2 && cells.length <= 4 && !looseText(el) && !/:\s*\S/.test(textOf(cells[0])) && textOf(cells[0]).length <= 60;
   }
 
   function visit(el, fields) {
@@ -353,31 +350,98 @@
     readKids(el).forEach((child) => visit(child, fields));
   }
 
-  /** "product-dimensions-table, .specs" -> ['product-dimensions-table', 'specs'] */
-  const parseClasses = (value) => String(value || '').split(/[\n,]+/).map((c) => c.trim().replace(/^\./, '')).filter(Boolean);
+  // ---- Measurement block (Height / Length / Width / Depth / Weight ...): found by PATTERN, no class name needed ----
+  // A "measurement row" = a label that is a measurement word + a short value containing a number, in any markup:
+  // table rows, <div>/<span> cells, <dt>/<dd>, "<b>Height:</b> 2 inches", or one-line "Height: 2 inches".
+  // The rows' shared parent is read in full, so neighbouring rows (Material, Package Contents...) come along.
+  const MEASURE = '(?:height|length|width|depth|breadth|thickness|diameter|weight|dimensions?|size|capacity|volume|girth|circumference)';
+  const MEASURE_LABEL = `(?:[a-z.]+\\s+){0,2}${MEASURE}(?:\\s*\\([^)]*\\))?`;
+  const LABEL_ONLY = new RegExp(`^${MEASURE_LABEL}\\s*:?$`, 'i');
+  const LABEL_VALUE_PAIR = new RegExp(`^(${MEASURE_LABEL})\\s*[:=\\-\\u2013]\\s*(.{1,60})$`, 'i');
+  const NOT_PRODUCT_CONTENT = 'script, style, noscript, svg, nav, footer, dialog, [data-popup], .modal, .drawer';
+  const CONTROLS = 'input, select, button, textarea';
+  const stripSeparators = (text) => text.replace(/^[\s:=\-\u2013]+|[\s:=\-\u2013]+$/g, '');
 
-  function fieldsFromContainers(doc, classes) {
-    const names = parseClasses(classes);
-    if (names.length === 0) return [];
-    const selector = names.map((n) => `.${CSS.escape(n)}`).join(', ');
-    const fields = [];
-    [...doc.querySelectorAll(selector)].filter((el) => !(el.parentElement && el.parentElement.closest(selector))).forEach((el) => {
-      const clone = el.cloneNode(true);
-      clone.querySelectorAll('script, style, noscript, svg').forEach((n) => n.remove());
-      visit(clone, fields);
-    });
-    return fields.map(({ label, value }) => ({ label, value }));
+  function isLabelLeaf(el) {
+    if (el.children.length > 0) return false;
+    const text = textOf(el);
+    return text.length > 0 && text.length <= 40 && LABEL_ONLY.test(text);
   }
 
-  /** Fields from the named containers first, then the generic scan; the same label+value is never listed twice. */
-  function collectFields(doc, classes) {
-    const seen = new Set();
-    return [...fieldsFromContainers(doc, classes), ...scanSpecs(doc)].filter((f) => {
-      const key = `${f.label.toLowerCase()}\u0000${f.value}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    }).slice(0, 40);
+  function detectMeasurementFields(doc) {
+    const body = doc.body;
+    if (!body) return [];
+    const rows = [];
+
+    body.querySelectorAll('*').forEach((el) => {
+      if (el.children.length > 0 || el.closest(NOT_PRODUCT_CONTENT)) return; // only leaf elements can be labels
+      const text = textOf(el);
+      if (!text || text.length > 80) return;
+
+      const pair = text.match(LABEL_VALUE_PAIR); // one element holding "Height: 2 Inches"
+      if (pair && /\d/.test(pair[2])) {
+        rows.push({ block: el.parentElement, label: pair[1].trim(), value: pair[2].trim() });
+        return;
+      }
+
+      if (text.length > 40 || !LABEL_ONLY.test(text)) return;
+      const label = stripSeparators(text);
+
+      // Label + value in a wrapper of their own: climb until the wrapper is just "label + short value".
+      let node = el;
+      for (let depth = 0; depth < 4 && node.parentElement && node.parentElement !== body; depth += 1) {
+        const wrapper = node.parentElement;
+        const wrapperText = textOf(wrapper);
+        if (wrapperText.length > 140 || wrapper.querySelector(CONTROLS)) break;
+        const remainder = stripSeparators(wrapperText.replace(text, '').replace(/\s+/g, ' ').trim());
+        if (remainder && remainder.length <= 60 && /\d/.test(remainder) && [...wrapper.querySelectorAll('*')].filter(isLabelLeaf).length === 1) {
+          rows.push({ block: wrapper.parentElement || wrapper, label, value: remainder });
+          return;
+        }
+        node = wrapper;
+      }
+
+      // Label and value as neighbouring cells inside a bigger list (dt/dd, or a flat run of spans/divs).
+      const next = el.nextElementSibling;
+      if (next && !next.querySelector(CONTROLS)) {
+        const value = textOf(next);
+        if (value && value.length <= 60 && /\d/.test(value) && !LABEL_ONLY.test(value)) rows.push({ block: el.parentElement, label, value });
+      }
+    });
+
+    const blocks = new Map();
+    rows.forEach((row) => {
+      if (!row.block) return;
+      if (!blocks.has(row.block)) blocks.set(row.block, []);
+      blocks.get(row.block).push(row);
+    });
+
+    const same = (a, b) => a.label.toLowerCase() === b.label.toLowerCase() && a.value === b.value;
+    const fields = [];
+    blocks.forEach((blockRows, block) => {
+      const compact = textOf(block).length <= 1500 && block.querySelectorAll('a').length <= 10;
+      let read = [];
+      if (compact) {
+        const clone = block.cloneNode(true);
+        clone.querySelectorAll('script, style, noscript, svg, dialog').forEach((n) => n.remove());
+        const list = [];
+        visit(clone, list);
+        read = list.map(({ label, value }) => ({ label, value })).filter((f) => !/^Feature \d+$/.test(f.label) && f.label.length <= 40 && !f.label.includes(':') && f.value.length <= 120);
+      }
+      if (blockRows.every((row) => read.some((f) => same(f, row)))) { fields.push(...read); return; } // block read back intact: keep the page's order
+      fields.push(...blockRows.map(({ label, value }) => ({ label, value })));
+      fields.push(...read.filter((f) => !blockRows.some((row) => row.label.toLowerCase() === f.label.toLowerCase() || f.value.toLowerCase().includes(row.label.toLowerCase()))));
+    });
+    return fields;
+  }
+
+  /** The generic scan first, then the measurement block; a label that is already there is not listed again. */
+  function collectFields(doc) {
+    const fields = scanSpecs(doc);
+    detectMeasurementFields(doc).forEach((f) => {
+      if (!fields.some((x) => x.label.toLowerCase() === f.label.toLowerCase())) fields.push(f);
+    });
+    return fields.slice(0, 40);
   }
 
   function breadcrumbs(doc, lds, productName) {
@@ -417,7 +481,7 @@
   };
 
   /** Reads one product from a page document. Returns null when the page doesn't look like a product page. */
-  function extractProduct(doc, pageUrl, options = {}) {
+  function extractProduct(doc, pageUrl) {
     const lds = readJsonLd(doc);
     const ld = lds.find((n) => isType(n, 'Product') || isType(n, 'ProductGroup'));
     const offer = ld ? offerOf(ld) : { price: null, currency: null, availability: null };
@@ -484,7 +548,7 @@
       tags: [],
       images,
       videos: [],
-      customFields: collectFields(doc, options.classes),
+      customFields: collectFields(doc),
       scrapedAt: new Date().toISOString(),
     };
   }
@@ -546,7 +610,7 @@
 
   let running = null;
 
-  async function runGeneric({ urls = null, pages = 1, classes = '' }) {
+  async function runGeneric({ urls = null, pages = 1 }) {
     if (running) return;
     running = { cancelled: false };
     ensureBar();
@@ -560,7 +624,7 @@
       if (!targets) {
         platform = 'generic';
         const cards = allCards();
-        const here = looksLikeProductPage() ? extractProduct(document, location.href, { classes }) : null;
+        const here = looksLikeProductPage() ? extractProduct(document, location.href) : null;
         if (here && cards.size < 2) {
           products.push(here);
           targets = [];
@@ -578,7 +642,7 @@
             const url = targets[cursor];
             cursor += 1;
             try {
-              const product = extractProduct(await fetchDoc(url), url, { classes });
+              const product = extractProduct(await fetchDoc(url), url);
               if (product) products.push(product); else failed += 1;
             } catch {
               failed += 1;
@@ -622,21 +686,89 @@
   let markTimer = 0;
   let moveFrame = 0;
 
-  function injectStyle() {
-    if (document.getElementById(STYLE_ID)) return;
-    const style = document.createElement('style');
-    style.id = STYLE_ID;
-    style.textContent = `
-      .${HOVER} { outline: 3px dashed #d98e2b !important; outline-offset: -3px !important; cursor: pointer !important; }
-      .${PICKED} { outline: 4px solid #1d9a5a !important; outline-offset: -4px !important; box-shadow: inset 0 0 0 9999px rgba(29,154,90,0.13) !important; }
-    `;
-    document.documentElement.appendChild(style);
+  // Highlights are drawn as overlay boxes laid exactly over each product card (above images, never clipped by the
+  // page's own overflow rules, immune to the page's CSS). They live in a shadow root and ignore the mouse.
+  let layer = null;
+  let repositionFrame = 0;
+  let ticker = 0;
+
+  const TICK_SVG = '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M4 10.5l4 4 8-9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+  function ensureLayer() {
+    if (layer) return;
+    const host = document.createElement('div');
+    host.id = '__ss-overlay';
+    host.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;overflow:visible;z-index:2147483646;pointer-events:none;';
+    const root = host.attachShadow({ mode: 'open' });
+    root.innerHTML = `
+      <style>
+        [hidden] { display:none !important; }
+        .box { position:absolute; box-sizing:border-box; pointer-events:none; border-radius:var(--r, 10px); }
+        .pick { border:3px solid #1d9a5a; background:rgba(29,154,90,.22); box-shadow:0 0 0 2px rgba(255,255,255,.9), 0 8px 24px rgba(0,0,0,.28); }
+        .tick { position:absolute; top:10px; left:10px; width:30px; height:30px; border-radius:50%; background:#1d9a5a; box-shadow:0 0 0 2px #fff, 0 2px 8px rgba(0,0,0,.3); display:grid; place-items:center; }
+        .hover { border:3px dashed #d98e2b; background:rgba(224,164,92,.16); }
+        .hover.on-pick { border-color:transparent; background:transparent; }
+        .tip { position:absolute; left:50%; top:10px; transform:translateX(-50%); background:#1d1a16; color:#f4efe6; font:600 12px/1 system-ui,'Segoe UI',sans-serif; padding:7px 12px; border-radius:999px; white-space:nowrap; box-shadow:0 2px 8px rgba(0,0,0,.3); }
+      </style>
+      <div class="box hover" hidden><span class="tip"></span></div>`;
+    document.documentElement.appendChild(host);
+    layer = { host, root, hover: root.querySelector('.hover'), tip: root.querySelector('.tip'), boxes: new Map(), base: { left: 0, top: 0 } };
   }
 
+  const radiusOf = (el) => Math.min(40, Number.parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0);
+
+  function placeBox(box, el) {
+    const r = el.getBoundingClientRect();
+    if (!el.isConnected || r.width < 2 || r.height < 2) { box.hidden = true; return; }
+    box.hidden = false;
+    box.style.left = `${r.left - layer.base.left}px`;
+    box.style.top = `${r.top - layer.base.top}px`;
+    box.style.width = `${r.width}px`;
+    box.style.height = `${r.height}px`;
+  }
+
+  function repositionAll() {
+    if (!layer) return;
+    const base = layer.host.getBoundingClientRect();
+    layer.base = { left: base.left, top: base.top };
+    layer.boxes.forEach((entry) => placeBox(entry.box, entry.el));
+    if (hovered) placeBox(layer.hover, hovered.el);
+  }
+
+  const scheduleReposition = () => {
+    if (repositionFrame) return;
+    repositionFrame = requestAnimationFrame(() => { repositionFrame = 0; repositionAll(); });
+  };
+
+  function addBox(key, el) {
+    const box = document.createElement('div');
+    box.className = 'box pick';
+    box.style.setProperty('--r', `${radiusOf(el)}px`);
+    box.innerHTML = `<span class="tick">${TICK_SVG}</span>`;
+    layer.root.appendChild(box);
+    layer.boxes.set(key, { el, box });
+    placeBox(box, el);
+  }
+
+  function removeBox(key) {
+    const entry = layer.boxes.get(key);
+    if (!entry) return;
+    entry.box.remove();
+    layer.boxes.delete(key);
+  }
+
+  /** Re-matches the selected products to whatever cards are on the page right now (they may have been re-rendered). */
   function markAll() {
-    document.querySelectorAll(`.${PICKED}`).forEach((el) => el.classList.remove(PICKED));
-    if (selected.size === 0) return;
-    allCards().forEach((card, key) => { if (selected.has(key)) card.el.classList.add(PICKED); });
+    if (!layer) return;
+    const cards = selected.size ? allCards() : new Map();
+    [...layer.boxes.keys()].forEach((key) => { if (!selected.has(key)) removeBox(key); });
+    selected.forEach((key) => {
+      const card = cards.get(key);
+      const entry = layer.boxes.get(key);
+      if (!card) { if (entry) entry.box.hidden = true; return; } // not on this page right now
+      if (entry) entry.el = card.el; else addBox(key, card.el);
+    });
+    repositionAll();
   }
 
   const scheduleMark = () => {
@@ -644,11 +776,21 @@
     markTimer = setTimeout(markAll, 250);
   };
 
-  function setHover(el) {
-    if (hovered === el) return;
-    if (hovered) hovered.classList.remove(HOVER);
-    hovered = el;
-    if (hovered) hovered.classList.add(HOVER);
+  function setHover(card) {
+    if (hovered && card && hovered.el === card.el) return;
+    if (hovered) hovered.el.style.cursor = hovered.cursor;
+    if (!card || !layer) {
+      hovered = null;
+      if (layer) layer.hover.hidden = true;
+      return;
+    }
+    hovered = { el: card.el, key: card.key, cursor: card.el.style.cursor };
+    card.el.style.cursor = 'pointer';
+    const picked = selected.has(card.key);
+    layer.hover.classList.toggle('on-pick', picked);
+    layer.hover.style.setProperty('--r', `${radiusOf(card.el)}px`);
+    layer.tip.textContent = picked ? 'Click to remove' : 'Click to select';
+    placeBox(layer.hover, card.el);
   }
 
   function ensureBar() {
@@ -663,9 +805,6 @@
           background:#1d1a16; color:#f4efe6; border:1px solid #3d362e; border-radius:999px; padding:8px 10px 8px 18px;
           font:600 14px/1.2 system-ui, 'Segoe UI', sans-serif; box-shadow:0 10px 36px rgba(0,0,0,.4); }
         .count { margin-right:4px; white-space:nowrap; }
-        .classes { font:inherit; font-size:13px; font-weight:500; width:250px; max-width:100%; background:#14110e; color:#f4efe6; border:1px solid #4a4238; border-radius:999px; padding:9px 14px; }
-        .classes::placeholder { color:#9a907f; }
-        .classes:focus { outline:2px solid #e0a45c; outline-offset:1px; }
         .msg { font-weight:500; color:#cdc4b4; font-size:13px; max-width:360px; }
         .msg:empty { display:none; }
         button { font:inherit; font-size:13px; border:1px solid #4a4238; background:transparent; color:#f4efe6; border-radius:999px; padding:9px 14px; cursor:pointer; }
@@ -678,7 +817,6 @@
       </style>
       <div class="bar" role="toolbar" aria-label="Store Scraper">
         <span class="count"></span>
-        <input class="classes" type="text" spellcheck="false" placeholder="Field container class (e.g. product-dimensions-table)" aria-label="Custom field container classes" title="Optional: class name(s) of a block to read in full, such as the dimensions table. Separate several with commas.">
         <button class="all" type="button">Select all on page</button>
         <button class="clear" type="button">Clear</button>
         <button class="go" type="button">Scrape selected</button>
@@ -689,7 +827,7 @@
     document.documentElement.appendChild(host);
 
     const q = (selector) => root.querySelector(selector);
-    bar = { host, count: q('.count'), classes: q('.classes'), all: q('.all'), go: q('.go'), clear: q('.clear'), cancel: q('.cancel'), msg: q('.msg') };
+    bar = { host, count: q('.count'), all: q('.all'), go: q('.go'), clear: q('.clear'), cancel: q('.cancel'), msg: q('.msg') };
 
     bar.all.addEventListener('click', () => {
       allCards().forEach((card, key) => selected.add(key));
@@ -699,12 +837,6 @@
     bar.clear.addEventListener('click', () => { selected.clear(); markAll(); updateBar(''); });
     q('.x').addEventListener('click', closeBar);
     bar.cancel.addEventListener('click', () => { if (running) running.cancelled = true; });
-    try {
-      chrome.storage.local.get('containerClasses').then((saved) => { if (saved && saved.containerClasses && !bar.classes.value) bar.classes.value = saved.containerClasses; });
-    } catch { /* storage unavailable: the box just starts empty */ }
-    bar.classes.addEventListener('change', () => {
-      try { chrome.storage.local.set({ containerClasses: bar.classes.value.trim() }); } catch { /* ignore */ }
-    });
     bar.go.addEventListener('click', sendSelection);
   }
 
@@ -720,7 +852,7 @@
   function setBusy(text, cancellable = false, finished = false) {
     ensureBar();
     bar.count.textContent = 'Store Scraper';
-    bar.all.hidden = bar.clear.hidden = bar.go.hidden = bar.classes.hidden = true;
+    bar.all.hidden = bar.clear.hidden = bar.go.hidden = true;
     bar.cancel.hidden = !cancellable;
     bar.msg.textContent = text;
     if (finished) setTimeout(() => { if (!running) closeBar(); }, 6000);
@@ -734,18 +866,20 @@
   }
 
   function toggle(card) {
-    if (selected.has(card.key)) { selected.delete(card.key); card.el.classList.remove(PICKED); }
-    else { selected.add(card.key); card.el.classList.add(PICKED); }
+    if (selected.has(card.key)) { selected.delete(card.key); removeBox(card.key); }
+    else { selected.add(card.key); addBox(card.key, card.el); }
+    setHover(card); // refresh the tip text
     updateBar('');
   }
 
+  let lastMoveTarget = null;
   const onMove = (event) => {
+    lastMoveTarget = event.target; // always the latest position, even when a frame is already queued
     if (moveFrame) return;
     moveFrame = requestAnimationFrame(() => {
       moveFrame = 0;
       keyCache = new WeakMap();
-      const card = cardFor(event.target);
-      setHover(card ? card.el : null);
+      setHover(cardFor(lastMoveTarget));
     });
   };
 
@@ -769,13 +903,13 @@
 
     if (platform === 'generic') {
       stopSelecting();
-      runGeneric({ urls, classes: bar.classes.value });
+      runGeneric({ urls });
       return;
     }
 
     bar.go.disabled = true;
     updateBar('Starting…');
-    chrome.runtime.sendMessage({ type: 'scrape-selection', platform, urls, containerClasses: bar.classes.value.trim() }, (response) => {
+    chrome.runtime.sendMessage({ type: 'scrape-selection', platform, urls }, (response) => {
       if (chrome.runtime.lastError || !response) {
         updateBar(`Couldn't reach the extension: ${chrome.runtime.lastError ? chrome.runtime.lastError.message : 'no answer'}`);
         bar.go.disabled = false;
@@ -793,12 +927,15 @@
     platform = forcedPlatform || detectKnownPlatform() || 'generic';
     if (selecting) return { ok: true };
     selecting = true;
-    injectStyle();
+    ensureLayer();
     ensureBar();
     updateBar('Click product cards to select them. Esc to exit.');
     document.addEventListener('mousemove', onMove, true);
     document.addEventListener('click', onClick, true);
     document.addEventListener('keydown', onKey, true);
+    window.addEventListener('scroll', scheduleReposition, true);
+    window.addEventListener('resize', scheduleReposition);
+    ticker = setInterval(scheduleReposition, 400); // catches lazy images and other layout shifts
     observer = new MutationObserver(scheduleMark);
     observer.observe(document.body, { childList: true, subtree: true });
     return { ok: true };
@@ -810,10 +947,14 @@
     document.removeEventListener('mousemove', onMove, true);
     document.removeEventListener('click', onClick, true);
     document.removeEventListener('keydown', onKey, true);
+    window.removeEventListener('scroll', scheduleReposition, true);
+    window.removeEventListener('resize', scheduleReposition);
+    clearInterval(ticker);
     if (observer) observer.disconnect();
     setHover(null);
-    document.querySelectorAll(`.${PICKED}`).forEach((el) => el.classList.remove(PICKED));
     selected.clear();
+    if (layer) layer.host.remove();
+    layer = null;
   }
 
   // ------------------------------------------------------------------ what the popup calls

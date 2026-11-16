@@ -60,8 +60,24 @@ function render() {
   $('row-pages').hidden = !info || !(platform === 'amazon' || !known);
   $('pages-label').textContent = platform === 'amazon' ? 'Result pages (1–7)' : 'Pages to scan (follows "Next")';
   $('row-details').hidden = platform !== 'amazon';
-  $('row-quick').hidden = platform === 'amazon' || !known || Boolean($('classes').value.trim());
-  $('row-classes').hidden = platform === 'amazon';
+  $('row-quick').hidden = platform === 'amazon' || !known;
+}
+
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
+
+/** The dashboard comes from where the extension was downloaded: show it as status, not as something to fill in. */
+function showServer() {
+  let host = settings.serverUrl;
+  let local = false;
+  try {
+    const url = new URL(settings.serverUrl);
+    host = url.host;
+    local = LOCAL_HOSTS.has(url.hostname);
+  } catch { /* keep the raw text */ }
+  $('server-summary').textContent = `Dashboard: ${host}`;
+  $('server-hint').textContent = local
+    ? 'The dashboard must be running on this computer: npm run dashboard'
+    : 'Set automatically from the dashboard this extension was downloaded from. Change it only if the dashboard moves.';
 }
 
 async function openDashboard(jobId) {
@@ -72,10 +88,7 @@ async function openDashboard(jobId) {
 async function runKnown(body) {
   say('Starting…');
   try {
-    const classes = $('classes').value.trim();
-    const extra = body.platform === 'amazon' ? {} : { containerClasses: classes };
-    // Quick mode skips custom fields, so a container class always means a full read.
-    const { jobId } = await startScrape({ ...body, ...extra, quick: $('quick').checked && !classes });
+    const { jobId } = await startScrape({ ...body, quick: $('quick').checked });
     await openDashboard(jobId);
   } catch (error) {
     say(error.message, 'bad');
@@ -83,7 +96,7 @@ async function runKnown(body) {
 }
 
 function runInPage(options) {
-  chrome.scripting.executeScript({ target: { tabId: tab.id }, func: (opts) => window.__ssScraper.scrapeGeneric(opts), args: [{ ...options, classes: $('classes').value.trim() }] })
+  chrome.scripting.executeScript({ target: { tabId: tab.id }, func: (opts) => window.__ssScraper.scrapeGeneric(opts), args: [options] })
     .then(() => window.close())
     .catch((error) => say(`Couldn't start on this page: ${error.message}`, 'bad'));
 }
@@ -107,8 +120,8 @@ async function init() {
   $('quick').checked = settings.quick;
   $('details').checked = settings.amazonDetails;
   $('pages').value = settings.amazonPages;
-  $('classes').value = settings.containerClasses;
   $('server').value = settings.serverUrl;
+  showServer();
 
   checkServer(settings.serverUrl).then((ok) => {
     $('server-dot').className = `dot ${ok ? 'ok' : 'bad'}`;
@@ -122,8 +135,6 @@ async function init() {
 }
 
 $('platform').addEventListener('change', render);
-$('classes').addEventListener('input', render);
-$('classes').addEventListener('change', () => saveSettings({ containerClasses: $('classes').value.trim() }));
 $('quick').addEventListener('change', () => saveSettings({ quick: $('quick').checked }));
 $('details').addEventListener('change', () => saveSettings({ amazonDetails: $('details').checked }));
 $('pages').addEventListener('change', () => saveSettings({ amazonPages: Math.min(Math.max(Number($('pages').value) || 1, 1), 7) }));
@@ -155,6 +166,7 @@ $('save').addEventListener('click', async () => {
   await saveSettings({ serverUrl });
   settings.serverUrl = serverUrl;
   $('server').value = serverUrl;
+  showServer();
   const ok = await checkServer(serverUrl);
   $('server-dot').className = `dot ${ok ? 'ok' : 'bad'}`;
   say(ok ? 'Saved. Dashboard connected.' : `Saved, but the dashboard isn't answering at ${serverUrl}.`, ok ? 'ok' : 'bad');

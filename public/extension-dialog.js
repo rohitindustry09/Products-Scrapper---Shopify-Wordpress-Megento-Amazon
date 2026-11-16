@@ -6,6 +6,10 @@
   if (!button) return;
 
   var isEdge = /Edg\//.test(navigator.userAgent);
+  var isLocal = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  var serverNote = isLocal
+    ? 'The dashboard must be running (<code>npm run dashboard</code>) whenever you use the extension.'
+    : 'The extension is already set up for this dashboard (<code>' + location.host + '</code>), so there is nothing to configure.';
   var address = isEdge ? 'edge://extensions' : 'chrome://extensions';
   var browser = isEdge ? 'Edge' : 'Chrome';
 
@@ -33,7 +37,7 @@
     '<li>Click <strong>Load unpacked</strong> and choose the unzipped <code>store-scraper-extension</code> folder.</li>' +
     '<li>Pin it from the puzzle-piece menu, then click it on any site.</li>' +
     '</ol>' +
-    '<p class="inv-modal__esc">' + browser + ' only allows extensions outside its web store to be added this way, so a page can\'t install it in one click. The dashboard must be running (<code>npm run dashboard</code>) whenever you use the extension.</p>' +
+    '<p class="inv-modal__esc">' + browser + ' only allows extensions outside its web store to be added this way, so a page can\'t install it in one click. ' + serverNote + '</p>' +
     '<div class="ext-actions"><button type="button" class="btn btn--ghost" id="ext-close">Close</button></div>' +
     '</div>';
   document.body.appendChild(dialog);

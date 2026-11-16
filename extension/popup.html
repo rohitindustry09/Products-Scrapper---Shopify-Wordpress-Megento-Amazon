@@ -42,11 +42,6 @@
         <span id="pages-label">Pages to scan</span>
         <input type="number" id="pages" min="1" max="7" inputmode="numeric">
       </label>
-      <label class="field" id="row-classes">
-        <span>Custom field container classes</span>
-        <input type="text" id="classes" spellcheck="false" placeholder="product-dimensions-table">
-        <small>Optional. Class name(s) of a block to read in full, like the dimensions. Separate several with commas. Replaces Quick mode.</small>
-      </label>
       <label class="check" id="row-quick">
         <input type="checkbox" id="quick">
         <span>Quick mode <em>(titles, prices, descriptions, images only)</em></span>
@@ -60,12 +55,12 @@
     <p class="msg" id="msg" role="status"></p>
 
     <details class="server">
-      <summary>Dashboard address</summary>
+      <summary id="server-summary">Dashboard</summary>
       <div class="server__row">
         <input type="text" id="server" spellcheck="false" aria-label="Dashboard address">
         <button type="button" class="btn btn--small" id="save">Save</button>
       </div>
-      <p class="hint">The dashboard must be running: <code>npm run dashboard</code></p>
+      <p class="hint" id="server-hint"></p>
     </details>
   </main>
   <script type="module" src="popup.js"></script>
