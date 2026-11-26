@@ -35,6 +35,7 @@
       animate($('#appearance-btn .nav__icon'), [{ transform: 'rotate(0)' }, { transform: 'rotate(360deg)' }], { duration: D('slow') * 0.8, easing: ease('out') });
     }
     listeners.forEach(function (fn) { fn(key, settings); });
+    window.dispatchEvent(new CustomEvent('ui:change'));
   }
   var OPTIONS = [
     { key: 'theme', label: 'Theme', values: [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']] },
@@ -83,6 +84,7 @@
       setTimeout(function () { root.classList.remove('theme-fading'); }, D('slow') + 50);
       syncRadios();
       listeners.forEach(function (fn) { fn('reset', settings); });
+      window.dispatchEvent(new CustomEvent('ui:change'));
     });
   }
 
@@ -101,7 +103,8 @@
     var openBelow = below >= above;
     var room = Math.max(160, (openBelow ? below : above) - 4);
     panel.style.maxHeight = room + 'px';
-    var left = Math.min(Math.max(12, r.right - w), innerWidth - w - 12);
+    var inSidebar = innerWidth > 900 && trigger.closest && trigger.closest('.side');
+    var left = inSidebar ? r.right + 8 : Math.min(Math.max(12, r.right - w), innerWidth - w - 12);
     panel.style.left = left + 'px';
     panel.style.right = 'auto';
     if (openBelow) { panel.style.top = r.bottom + 8 + 'px'; panel.style.bottom = 'auto'; }
@@ -141,9 +144,7 @@
   }
   function intro() {
     if (scale() === 0) return;
-    var nav = $('.nav');
-    var from = getComputedStyle(nav).position === 'fixed' ? 'translateY(14px)' : 'translateY(-14px)';
-    animate(nav, [{ opacity: 0, transform: from }, { opacity: 1, transform: 'none' }], { duration: D('base'), easing: ease('out') });
+    // The sidebar fades in through CSS (shell.css); nothing to animate here.
     var tiles = $$('.bento > .tile').filter(function (t) {
       var r = t.getBoundingClientRect();
       return !t.hidden && r.height > 0 && r.top < innerHeight;
@@ -166,7 +167,7 @@
         var el = en.target;
         io.unobserve(el);
         el.classList.remove('is-pending');
-        animate(el, [{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: D('base'), easing: ease('out') });
+        animate(el, [{ opacity: 0, filter: 'blur(8px)', transform: 'translateY(14px)' }, { opacity: 1, filter: 'blur(0)', transform: 'none' }], { duration: D('slow'), easing: ease('out') });
       });
     }, { rootMargin: '0px 0px -8% 0px' });
     pending.forEach(function (el) { el.classList.add('is-pending'); io.observe(el); });
@@ -211,23 +212,6 @@
       var a = animate(dot, [{ transform: 'scale(0)', opacity: 0.3 }, { transform: 'scale(1)', opacity: 0 }], { duration: 500 * scale(), easing: ease('out') });
       if (a) a.onfinish = function () { dot.remove(); }; else dot.remove();
     });
-  }
-  function pageTransition() {
-    document.addEventListener('click', function (e) {
-      var a = e.target.closest && e.target.closest('a[href]');
-      if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      if (a.target && a.target !== '_self') return;
-      if (a.hasAttribute('download') || a.origin !== location.origin || a.pathname.indexOf('/api/') === 0) return;
-      if (a.pathname === location.pathname && a.search === location.search) return;
-      var page = $('.page');
-      var fade = animate(page, [{ opacity: 1 }, { opacity: 0 }], { duration: Math.min(100 * scale(), 100), easing: ease('in'), fill: 'forwards' });
-      if (!fade) return;
-      e.preventDefault();
-      var go = function () { location.href = a.href; };
-      fade.onfinish = go;
-      setTimeout(go, 250);
-    });
-    addEventListener('pageshow', function () { var p = $('.page'); if (p) p.style.opacity = ''; });
   }
   function textReveal() {
     $$('[data-text-reveal]').forEach(function (el) {
@@ -303,7 +287,8 @@
   };
 
   function init() {
-    var steps = [wireAppearance, textReveal, intro, scrollReveal, pointerEffects, pageTransition, watchLists, watchDialogs];
+    // Page changes are client-side navigations now, so the old fade-then-reload transition is gone.
+    var steps = [wireAppearance, textReveal, scrollReveal, pointerEffects, watchLists, watchDialogs];
     steps.forEach(function (step) { try { step(); } catch (e) { } });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();

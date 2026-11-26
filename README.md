@@ -77,10 +77,13 @@ A local web UI for scraping **any** Shopify or WooCommerce store — not just
 blesskin.in. Two panels, one per platform:
 
 ```bash
-npm run dashboard
+npm run dashboard      # Next.js dev server
+npm run build && npm start   # production build
 ```
 
-Opens at `http://localhost:4173`.
+Opens at `http://localhost:4173` (the browser extension is pointed at that port).
+The dashboard is a **Next.js (App Router) + React + TypeScript** app. The previous
+Express + vanilla-JS version is kept in `legacy/` and still runs with `npm run legacy`.
 
 **Per panel you choose:**
 - **Entire store** — every product (Shopify: paginates `/products.json`;
@@ -276,15 +279,18 @@ manifest rather than breaking the run).
 
 | File | Role |
 |------|------|
-| `server/app.js` | Express server, serves `public/` + mounts the API |
-| `server/routes.js` | `POST /api/scrape`, `GET /api/jobs/:id`, `/results`, `/export.csv`, `/probe` |
+| `app/` | Next.js App Router: `page.tsx` (scraper), `inventory/page.tsx`, `api/**/route.ts` (one-line wrappers), `styles/` |
+| `components/` | React UI: `AppShell`, `scraper/*`, `inventory/*` |
+| `lib/` | `runtime.ts` (single shared server instance), `route.ts` (route wrapper), API client, hooks, types |
+| `server/handlers.js` | Every `/api` endpoint (`scrape`, `jobs/:id`, `results`, `export*`, `probe`, `import`, inventory…) |
+| `server/routes.js`, `server/app.js` | Legacy Express router/server (only used by `npm run legacy`) |
 | `server/jobRunner.js` | Runs a scrape job with bounded concurrency, tracks progress |
 | `server/store.js` | In-memory job registry + persists finished jobs to `output/jobs/*.json` |
 | `server/engines/shopify.js` | `/products.json` + `/collections/*/products.json` discovery, per-product JSON + HTML fetch |
 | `server/engines/wordpress.js` | WP REST API + generic WooCommerce archive/product-page crawling |
 | `server/engines/customFields.js` | Generic "Label: Value" detector (`<li>`, attribute tables, `<dl>`) with popup/dialog noise stripped out |
 | `server/csvExport.js` | Builds the per-job CSV, standard columns + discovered custom-field columns |
-| `public/` | The dashboard UI (vanilla HTML/CSS/JS, no build step) |
+| `public/` | Static assets: favicon and the `js/` enhancement scripts (Appearance panel, sliding tabs) |
 
 ### Notes on the scraping approach
 

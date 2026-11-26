@@ -23,7 +23,7 @@ const app = express();
 app.use('/api/import', express.json({ limit: '40mb' }));
 app.use(express.json({ limit: '1mb' }));
 app.use('/api', router);
-app.use(express.static(path.join(__dirname, '..', 'public')));
+app.use(express.static(path.join(__dirname, '..', 'legacy', 'public')));
 
 const loadedCount = await loadPersistedJobs();
 if (loadedCount > 0) console.log(`Loaded ${loadedCount} previous job(s) from output/jobs/ — their results are available as cache.`);

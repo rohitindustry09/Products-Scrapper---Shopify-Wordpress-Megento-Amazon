@@ -608,6 +608,54 @@ function mediaChip(value, text) {
   return label;
 }
 
+// ---------- Media export: optional image conversion ----------
+
+/** Query-string pieces for the chosen conversion options. Empty when nothing is being converted. */
+function conversionQuery() {
+  const params = new URLSearchParams();
+  const format = $('#mc-format').value;
+  if (format !== 'original') {
+    params.set('format', format);
+    params.set('quality', $('#mc-quality').value);
+  }
+  const maxKb = $('#mc-maxkb').value.trim();
+  if (maxKb) params.set('maxKb', maxKb);
+  const width = $('#mc-width').value.trim();
+  const height = $('#mc-height').value.trim();
+  if (width && height) {
+    params.set('width', width);
+    params.set('height', height);
+  }
+  if ($('#mc-mp').checked) params.set('mp', '1');
+  const rename = $('#mc-rename').value.trim();
+  if (rename) params.set('rename', rename);
+  const text = params.toString();
+  return text ? `&${text}` : '';
+}
+
+const LOSSLESS_FORMATS = new Set(['png', 'gif', 'tiff']);
+
+/** A problem with the current options (blocks the export and shows in the note), or ''. */
+function conversionProblem() {
+  const width = $('#mc-width').value.trim();
+  const height = $('#mc-height').value.trim();
+  if (Boolean(width) !== Boolean(height)) return 'Enter both a width and a height for a custom size, or clear both.';
+  return '';
+}
+
+function syncConversionNote() {
+  const format = $('#mc-format').value;
+  const lossless = LOSSLESS_FORMATS.has(format);
+  $('#mc-quality').disabled = format === 'original' || format === 'png' || format === 'gif';
+  $('#mc-quality-value').textContent = $('#mc-quality').value;
+  const notes = [];
+  if (format === 'original') notes.push('Images are downloaded exactly as the store serves them unless a size limit or resize is set.');
+  else if (lossless) notes.push(`${format.toUpperCase()} output ignores the max size limit.`);
+  else if (format === 'jpg' || format === 'jpeg') notes.push('Transparent areas are filled white when saving as JPG/JPEG.');
+  if ($('#mc-width').value.trim() && $('#mc-height').value.trim()) notes.push('Custom size sets every image to exactly that width and height.');
+  $('#mc-note').textContent = conversionProblem() || notes.join(' ');
+}
+
 function syncMediaPicker(jobId) {
   const selection = state.mediaSelection;
   $$('#media-chips input').forEach((input) => { input.checked = selection.has(input.value); });
@@ -620,8 +668,15 @@ function syncMediaPicker(jobId) {
     return;
   }
   const positions = selection.has('all') ? 'all' : [...selection].map(Number).sort((a, b) => a - b).join(',');
+  const problem = conversionProblem();
+  if (problem) {
+    btn.removeAttribute('href');
+    btn.setAttribute('aria-disabled', 'true');
+    btn.title = problem;
+    return;
+  }
   const folder = state.mediaFolder === 'title' ? 'title' : 'sku';
-  btn.href = `/api/jobs/${jobId}/export-media.zip?positions=${positions}&folder=${folder}`;
+  btn.href = `/api/jobs/${jobId}/export-media.zip?positions=${positions}&folder=${folder}${conversionQuery()}`;
   btn.removeAttribute('aria-disabled');
   btn.title = selection.has('all')
     ? "ZIP of every product's images, one folder per product: site-domain/SKU/1.jpg, 2.jpg, ..."
@@ -633,6 +688,7 @@ function renderMediaPicker(job) {
   const count = Math.min(job.maxImages || 0, MAX_MEDIA_CHIPS);
   picker.hidden = count === 0;
   $('#media-folder-picker').hidden = count === 0;
+  $('#media-convert').hidden = count === 0;
 
   if (state.mediaChipCount !== count) {
     state.mediaChipCount = count;
@@ -685,3 +741,9 @@ $('#media-folder-picker').addEventListener('change', (event) => {
   state.mediaFolder = event.target.value;
   syncMediaPicker(state.activeJobId);
 });
+
+$('#media-convert').addEventListener('input', () => {
+  syncConversionNote();
+  if (state.activeJobId) syncMediaPicker(state.activeJobId);
+});
+syncConversionNote();

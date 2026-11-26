@@ -1,0 +1,147 @@
+/* =========================================================================
+   v3 — BundleBee calm layer (loaded after styles.css)
+   Cream paper, white cards, one thin border, one soft shadow, one gold accent,
+   Inter throughout. Hover = the border takes the accent colour; nothing lifts.
+   All motion reads --duration-* so the Motion setting (and reduced-motion) still rules.
+   ========================================================================= */
+:root {
+  --paper: #faf7ef;
+  --surface: #ffffff;
+  --surface-2: #fbf8f0;
+  --input-bg: #ffffff;
+  --text: #1c1608;
+  --text-dim: #3d3522;
+  --text-faint: #7a705b;
+  --border: #dcd2b8;
+  --border-soft: #ece5d2;
+  --accent: #d89500;
+  --accent-ink: #1c1608;
+  --accent-text: #8a5a00;
+  --accent-soft: #fff5d1;
+  --ok: #067647;
+  --ok-soft: #ecfdf3;
+  --danger: #b42318;
+  --danger-soft: #fef3f2;
+  --warn: #b54708;
+  --shadow: 0 1px 3px rgba(16, 24, 40, 0.07), 0 1px 2px rgba(16, 24, 40, 0.04);
+  --shadow-pop: 0 12px 24px -8px rgba(16, 24, 40, 0.16), 0 4px 8px -4px rgba(16, 24, 40, 0.08);
+  --radius: 12px;
+  --radius-sm: 10px;
+  --font-display: 'Inter', system-ui, sans-serif;
+}
+:root[data-theme='dark'] {
+  --paper: #14110c;
+  --surface: #1c1811;
+  --surface-2: #231e15;
+  --input-bg: #14110c;
+  --text: #f3ecdb;
+  --text-dim: #cdc2a8;
+  --text-faint: #9b917a;
+  --border: #3a3326;
+  --border-soft: #2b251a;
+  --accent: #e8a820;
+  --accent-ink: #1c1608;
+  --accent-text: #f0bd55;
+  --accent-soft: #e8a82022;
+  --ok-soft: #6fd59618;
+  --danger-soft: #f08a7618;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-pop: 0 14px 28px -8px rgba(0, 0, 0, 0.6), 0 4px 8px -4px rgba(0, 0, 0, 0.4);
+}
+
+body { font-size: 14px; letter-spacing: -0.003em; }
+h1, h2, h3, h4, .nav__name, .stat span, .qty, .product-card__price { font-family: var(--font-display); letter-spacing: -0.02em; }
+.tile--hero h1 { font-size: 22px; font-weight: 600; }
+
+/* --- surfaces: thin border, soft shadow, border-colour hover --- */
+.tile { border-radius: var(--radius); box-shadow: var(--shadow); transition: border-color var(--duration-base) var(--ease-out); }
+.tile::after { display: none; }
+@media (hover: hover) and (pointer: fine) { .tile:hover { border-color: var(--accent); } }
+/* The emphasis tile no longer flips colours: it reads as a normal card. */
+.tile--invert { --surface: var(--surface); --surface-2: var(--surface-2); --text-dim: var(--text-dim); --text-faint: var(--text-faint); --accent-text: var(--accent-text); }
+.product-card { border-radius: var(--radius); background: var(--surface); }
+@media (hover: hover) and (pointer: fine) {
+  :root:not([data-motion='off']) .product-card:hover { transform: none; box-shadow: none; border-color: var(--accent); }
+}
+.product-card__media { overflow: hidden; }
+.product-card__media img { transition: transform var(--duration-slow) var(--ease-out); }
+@media (hover: hover) and (pointer: fine) { .product-card:hover .product-card__media img { transform: scale(1.03); } }
+.stat, .failure-row, .history-item, .inv-history__item { border-radius: var(--radius-sm); }
+.history-item:hover, .inv-history__item:hover { border-color: var(--accent); }
+
+/* --- navigation --- */
+.nav { box-shadow: var(--shadow); animation: v3-drop var(--duration-slow) var(--ease-out) both; }
+.nav__link { border-radius: 999px; font-weight: 600; transition: background-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out); }
+.nav__link.is-current { background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent); }
+.nav__link:active { transform: scale(0.97); }
+
+/* --- buttons: no magnetic drift, soft press --- */
+.btn { transform: scale(var(--press)); border-radius: var(--radius-sm); font-weight: 600; letter-spacing: -0.005em;
+  transition: transform var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out); }
+.btn:active { --press: 0.98; }
+.btn--primary { box-shadow: var(--shadow); }
+.btn--primary:hover { filter: none; background: #c78700; }
+:root[data-theme='dark'] .btn--primary:hover { background: #f0b83a; }
+.btn--ghost:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+.btn--danger:hover:not(:disabled) { background: var(--danger-soft); }
+.pager button { border-radius: var(--radius-sm); }
+.pager button:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); }
+
+/* --- inputs --- */
+.field input, .field textarea, .mini-field select, .mini-field input[type='number'], .mini-field input[type='text'] { border-radius: var(--radius-sm); }
+.field input:hover, .field textarea:hover { border-color: var(--text-faint); }
+.field input:focus, .field textarea:focus, .mini-field select:focus, .mini-field input:focus {
+  border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft);
+}
+:focus-visible { outline-color: var(--accent); }
+
+/* --- segmented controls: a thumb that slides (see thumb.js) --- */
+.mode-toggle, .seg, .inv-filter { position: relative; isolation: isolate; border-radius: 12px; background: var(--surface-2); }
+.mode-toggle__opt, .seg label, .inv-filter button { position: relative; z-index: 1; border-radius: 9px; }
+.seg span { border-radius: 9px; }
+.chip span { border-radius: var(--radius-sm); }
+.chip input:checked + span { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); }
+.chip:hover span { border-color: var(--accent); }
+.thumb {
+  position: absolute; z-index: 0; left: 0; top: 0; width: 0; height: 0; border-radius: 9px; pointer-events: none; opacity: 0;
+  background: var(--surface); border: 1px solid var(--accent); box-shadow: var(--shadow);
+}
+.thumb.is-ready { opacity: 1; transition: transform var(--duration-base) var(--ease-out), width var(--duration-base) var(--ease-out), height var(--duration-base) var(--ease-out); }
+.mode-toggle[data-thumb] .mode-toggle__opt.is-active,
+.inv-filter[data-thumb] button.is-active { background: transparent; color: var(--accent-text); }
+.seg[data-thumb] input:checked + span { background: transparent; color: var(--accent-text); }
+
+/* --- progress + stats --- */
+.progress-bar { height: 6px; border-radius: 999px; }
+.progress-bar__fill { border-radius: 999px; transition: width 500ms var(--ease-out); }
+.stat span { font-size: 1.6rem; }
+
+/* --- overlays enter softly --- */
+.popover { border-radius: var(--radius); box-shadow: var(--shadow-pop); animation: v3-drop var(--duration-base) var(--ease-out) both; transform-origin: top right; }
+.inv-modal-backdrop { animation: v3-fade var(--duration-base) var(--ease-out) both; }
+.inv-modal { border-color: var(--border); border-radius: var(--radius); animation: v3-pop var(--duration-slow) var(--ease-out) both; }
+
+/* --- lists and cards arrive in a short stagger --- */
+.product-card, .history-item, .inv-history__item, .failure-row {
+  animation: v3-rise var(--duration-base) var(--ease-out) both;
+  animation-delay: calc(min(var(--i, 0), 12) * var(--stagger) * var(--motion) * 1ms);
+}
+.product-card:nth-child(1), .history-item:nth-child(1) { --i: 0; }
+.product-card:nth-child(2), .history-item:nth-child(2) { --i: 1; }
+.product-card:nth-child(3), .history-item:nth-child(3) { --i: 2; }
+.product-card:nth-child(4), .history-item:nth-child(4) { --i: 3; }
+.product-card:nth-child(5), .history-item:nth-child(5) { --i: 4; }
+.product-card:nth-child(6), .history-item:nth-child(6) { --i: 5; }
+.product-card:nth-child(7), .history-item:nth-child(7) { --i: 6; }
+.product-card:nth-child(8), .history-item:nth-child(8) { --i: 7; }
+.product-card:nth-child(n+9), .history-item:nth-child(n+9) { --i: 8; }
+.media-convert, .media-picker, .cache-banner, .capped-warning { animation: v3-rise var(--duration-base) var(--ease-out) both; }
+.is-pending { transform: translateY(8px); }
+
+@keyframes v3-rise { from { opacity: 0; transform: translateY(6px); } }
+@keyframes v3-drop { from { opacity: 0; transform: translateY(-6px); } }
+@keyframes v3-fade { from { opacity: 0; } }
+@keyframes v3-pop { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
+
+:root[data-motion='off'] .product-card:hover .product-card__media img { transform: none; }

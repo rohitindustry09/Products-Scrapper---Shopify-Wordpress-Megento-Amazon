@@ -1,9 +1,9 @@
 import archiver from 'archiver';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const EXTENSION_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'extension');
+// Resolved from the project root: bundled server code has no useful import.meta.url.
+const EXTENSION_DIR = path.join(process.cwd(), 'extension');
 const FOLDER_NAME = 'store-scraper-extension';
 const DEFAULT_SERVER = 'http://localhost:4173';
 const DEFAULT_ORIGINS = new Set([DEFAULT_SERVER, 'http://127.0.0.1:4173']);
@@ -19,10 +19,10 @@ async function listFiles(dir, prefix = '') {
 }
 
 /** The address this dashboard is being reached at (honours a reverse proxy's forwarded protocol), or null. */
-function requestOrigin(req) {
-  const proto = String(req.get('x-forwarded-proto') ?? req.protocol).split(',')[0].trim();
+export function requestOrigin(headers, fallbackProtocol = 'http') {
+  const proto = String(headers.get('x-forwarded-proto') ?? fallbackProtocol).split(',')[0].trim();
   try {
-    const url = new URL(`${proto}://${req.get('host')}`);
+    const url = new URL(`${proto}://${headers.get('host')}`);
     return /^https?:$/.test(url.protocol) ? url.origin : null;
   } catch {
     return null;
@@ -30,24 +30,19 @@ function requestOrigin(req) {
 }
 
 /**
- * Streams the browser extension as a ZIP. When the dashboard is reached somewhere other than the default
- * localhost address (e.g. a hosted copy), the ZIP is pointed at that address and given permission to reach it,
- * so the extension works straight after install without any settings.
+ * Writes the browser extension as a ZIP into `out` (a Node writable). When the dashboard is reached somewhere
+ * other than the default localhost address (e.g. a hosted copy), the ZIP is pointed at that address and given
+ * permission to reach it, so the extension works straight after install without any settings.
  */
-export async function streamExtensionZip(req, res) {
-  const origin = requestOrigin(req);
+export async function streamExtensionZip(origin, out) {
   const retarget = origin && !DEFAULT_ORIGINS.has(origin) ? origin : null;
 
   const archive = archiver('zip', { zlib: { level: 9 } });
   archive.on('error', (error) => {
     console.error('Extension ZIP failed:', error.message);
-    if (!res.headersSent) res.status(500).json({ error: 'Could not build the extension ZIP.' });
-    else res.end();
+    out.destroy(error);
   });
-
-  res.setHeader('Content-Type', 'application/zip');
-  res.setHeader('Content-Disposition', `attachment; filename="${FOLDER_NAME}.zip"`);
-  archive.pipe(res);
+  archive.pipe(out);
 
   for (const file of await listFiles(EXTENSION_DIR)) {
     const fullPath = path.join(EXTENSION_DIR, file);
@@ -59,7 +54,8 @@ export async function streamExtensionZip(req, res) {
     if (retarget && file === 'manifest.json') {
       const manifest = JSON.parse(content.toString('utf8'));
       manifest.host_permissions = [...new Set([...manifest.host_permissions, `${retarget}/*`])];
-      content = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`);
+      content = Buffer.from(`${JSON.stringify(manifest, null, 2)}
+`);
     }
     archive.append(content, { name: `${FOLDER_NAME}/${file}` });
   }

@@ -1,6 +1,9 @@
 import archiver from 'archiver';
+import { convertImage, needsProcessing, applyRenamePattern, NO_CONVERSION } from './imageConvert.js';
 
 const IMAGE_CONCURRENCY = 24;
+// Decoding and re-encoding large photos is CPU- and memory-heavy, so converted exports run fewer at a time.
+const CONVERT_CONCURRENCY = 6;
 const IMAGE_FETCH_TIMEOUT_MS = 20_000;
 
 // Job IDs with a media export currently streaming. Two overlapping exports
@@ -32,16 +35,15 @@ function deriveSkuFolder(product, index) {
 
 const EXTENSION_FROM_URL = /\.(jpe?g|png|gif|webp|avif|bmp|svg)(?:$|\?)/i;
 
-/** "1.jpg", "2.jpg", ... — keeps the image's own extension, falling back to .jpg. */
-function numberedImageFilename(imageUrl, position) {
-  let ext = '.jpg';
+/** The image's own extension from its URL (no dot), falling back to "jpg". */
+function sourceExtension(imageUrl) {
   try {
     const match = new URL(imageUrl).pathname.match(EXTENSION_FROM_URL);
-    if (match) ext = `.${match[1].toLowerCase()}`;
+    if (match) return match[1].toLowerCase();
   } catch {
-    // keep .jpg
+    // keep jpg
   }
-  return `${position}${ext}`;
+  return 'jpg';
 }
 
 async function fetchImageBuffer(url) {
@@ -78,7 +80,7 @@ async function runWithConcurrency(items, limit, worker) {
  * vanishes without a trace.
  *
  * @param {object} job - a completed scrape job (job.products from any platform)
- * @param {import('express').Response} res
+ * @param {import('node:stream').Writable} res
  */
 /** Every image a product has, in the order it appears on the site (exact duplicates removed). Nothing is skipped. */
 export const imagesForExport = (product) => [...new Set(product.images ?? [])];
@@ -144,13 +146,28 @@ export function planMediaTasks(job, positions = null, folderMode = 'sku') {
       .filter((image) => positions === null || positions.has(image.position))
       .map((image) => ({
         imageUrl: image.imageUrl,
-        entryPath: `${siteFolder}/${image.skuFolder}/${numberedImageFilename(image.imageUrl, image.position)}`,
+        dir: `${siteFolder}/${image.skuFolder}`,
+        folder: image.skuFolder,
+        position: image.position,
+        sourceExt: sourceExtension(image.imageUrl),
         productLabel: image.product.sku || image.product.name || `product ${image.productIndex + 1}`,
       }));
-  });
+  }).map((task, index) => ({ ...task, index: index + 1, entryPath: `${task.dir}/${task.position}.${task.sourceExt}` }));
 }
 
-export function streamMediaZip(job, res, positions = null, folderMode = 'sku') {
+/** Final path inside the ZIP once the output extension is known. A name already used in that folder gets " (2)", " (3)"... */
+function finalEntryPath(task, ext, settings, usedPaths) {
+  const filename = applyRenamePattern(settings.renamePattern, { name: String(task.position), folder: task.folder, index: task.index, ext });
+  const dot = filename.lastIndexOf('.');
+  const stem = dot > 0 ? filename.slice(0, dot) : filename;
+  const suffix = dot > 0 ? filename.slice(dot) : '';
+  let candidate = `${task.dir}/${filename}`;
+  for (let copy = 2; usedPaths.has(candidate.toLowerCase()); copy += 1) candidate = `${task.dir}/${stem} (${copy})${suffix}`;
+  usedPaths.add(candidate.toLowerCase());
+  return candidate;
+}
+
+export function streamMediaZip(job, res, positions = null, folderMode = 'sku', settings = NO_CONVERSION) {
   activeExports.add(job.id);
   const releaseExportLock = () => activeExports.delete(job.id);
 
@@ -181,24 +198,27 @@ export function streamMediaZip(job, res, positions = null, folderMode = 'sku') {
   });
   archive.on('error', (err) => {
     cancelled = true;
-    // Headers may already be sent by the time a mid-stream error happens;
-    // ending the response is the best we can do at that point.
-    if (!res.headersSent) res.status(500);
-    if (!res.writableEnded) res.end();
+    // Headers are long gone by the time a mid-stream error happens; aborting the stream
+    // makes the browser report a failed download instead of saving a truncated ZIP.
+    res.destroy(err);
     console.error(`Media ZIP export failed for job ${job.id}:`, err.message);
   });
 
   archive.pipe(res);
 
   const downloadTasks = planMediaTasks(job, positions, folderMode);
+  const usedPaths = new Set();
+  const lanes = needsProcessing(settings) ? CONVERT_CONCURRENCY : IMAGE_CONCURRENCY;
 
   const run = async () => {
-    await runWithConcurrency(downloadTasks, IMAGE_CONCURRENCY, async (task) => {
+    await runWithConcurrency(downloadTasks, lanes, async (task) => {
       if (cancelled) return;
       try {
-        const buffer = await fetchImageBuffer(task.imageUrl);
+        const downloaded = await fetchImageBuffer(task.imageUrl);
         if (cancelled) return;
-        archive.append(buffer, { name: task.entryPath });
+        const { buffer, ext } = await convertImage(downloaded, settings);
+        if (cancelled) return;
+        archive.append(buffer, { name: finalEntryPath(task, ext ?? task.sourceExt, settings, usedPaths) });
       } catch (error) {
         failures.push(`${task.entryPath} <- ${task.imageUrl} (${error.message})`);
       }
@@ -220,8 +240,7 @@ export function streamMediaZip(job, res, positions = null, folderMode = 'sku') {
 
   run().catch((error) => {
     console.error(`Media ZIP export failed for job ${job.id}:`, error.message);
-    if (!res.headersSent) res.status(500).json({ error: error.message });
-    else if (!res.writableEnded) res.end();
+    res.destroy(error);
   });
 
   return { totalImages: downloadTasks.length };

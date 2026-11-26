@@ -1,0 +1,147 @@
+/* =========================================================================
+   Motion layer — loaded last. Foldable sidebar, blur transitions between pages / tabs / content,
+   skeleton loading, smooth scrolling. Every duration reads the --duration-* tokens, which the
+   Appearance "Motion" setting scales (Off = 0), so nothing here animates when motion is off.
+   ========================================================================= */
+:root {
+  --side-w: 248px;
+  --side-w-collapsed: 84px;
+  --fold-dur: calc(var(--duration-slow) * 1.25);
+  --fold-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  interpolate-size: allow-keywords;
+}
+
+/* ---------- Smooth, tidy scrolling ---------- */
+html { scroll-behavior: smooth; scroll-padding-top: 76px; scrollbar-gutter: stable; overscroll-behavior-y: none; -webkit-text-size-adjust: 100%; }
+:root[data-motion='off'] { scroll-behavior: auto; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion]) { scroll-behavior: auto; } }
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 22%, transparent) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text) 20%, transparent); border: 3px solid transparent; border-radius: 999px; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--text) 34%, transparent); background-clip: content-box; }
+.history__list, .inv-history, .inv-table-wrap { overscroll-behavior: contain; scroll-behavior: smooth; }
+
+/* ---------- Layout: one centred column, aligned to a shared rhythm ---------- */
+.page { margin-inline: auto; }
+.bento { align-items: stretch; }
+.page-head, .bento { will-change: auto; }
+
+/* ---------- Foldable sidebar ---------- */
+.app { grid-template-columns: var(--side-w) minmax(0, 1fr); transition: grid-template-columns var(--fold-dur) var(--fold-ease); }
+.side { overflow: hidden; }
+.side__brand, .side__nav, .side__foot { min-width: 0; }
+.side__link { padding: 0 16px; gap: 12px; overflow: hidden; z-index: 1; transition: padding var(--fold-dur) var(--fold-ease), background-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out); }
+.side__nav { position: relative; }
+.nav__label, .side__name, .side__foot-text { white-space: nowrap; transition: opacity var(--duration-base) var(--ease-out), transform var(--fold-dur) var(--fold-ease); }
+.side__label { max-height: 24px; overflow: hidden; white-space: nowrap; transition: opacity var(--duration-base) var(--ease-out), max-height var(--fold-dur) var(--fold-ease), margin var(--fold-dur) var(--fold-ease); }
+.side__foot { padding: 10px 21px; overflow: hidden; transition: padding var(--fold-dur) var(--fold-ease), background-color var(--duration-base) var(--ease-out); }
+.side__brand { overflow: hidden; transition: padding var(--fold-dur) var(--fold-ease); }
+
+/* the active pill glides between links instead of jumping */
+.side__thumb {
+  position: absolute; left: 0; right: 0; top: 0; z-index: 0; height: 0; border-radius: 999px; background: var(--ink); pointer-events: none; opacity: 0;
+  box-shadow: 0 10px 20px -12px rgba(10, 11, 16, 0.6);
+}
+.side__nav[data-ready] .side__thumb { opacity: 1; transition: transform var(--duration-slow) var(--ease-out), height var(--duration-base) var(--ease-out), opacity var(--duration-base) var(--ease-out); }
+.side__nav[data-ready] .side__link.is-current { background: transparent; }
+.side__link.is-current { color: var(--on-ink); }
+
+.side-toggle {
+  display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; margin-right: 12px; padding: 0; border: 1px solid var(--border-soft);
+  border-radius: 999px; background: color-mix(in srgb, var(--surface) 80%, transparent); color: var(--text-dim); cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out);
+}
+.side-toggle:hover { border-color: var(--blue); color: var(--accent-text); background: var(--accent-soft); }
+.side-toggle:active { transform: scale(0.94); }
+.side-toggle svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.side-toggle__chevron { transform-origin: 9px 9px; transition: transform var(--fold-dur) var(--fold-ease); }
+.topbar { justify-content: flex-start; }
+
+@media (min-width: 901px) {
+  :root[data-side='collapsed'] .app { grid-template-columns: var(--side-w-collapsed) minmax(0, 1fr); }
+  :root[data-side='collapsed'] .nav__label,
+  :root[data-side='collapsed'] .side__name,
+  :root[data-side='collapsed'] .side__foot-text { opacity: 0; transform: translateX(-8px); pointer-events: none; }
+  :root[data-side='collapsed'] .side__label { opacity: 0; max-height: 0; margin-top: 0; margin-bottom: 0; }
+  :root[data-side='collapsed'] .side-toggle__chevron { transform: rotate(180deg); }
+  /* every icon, the logo and the status dot sit on one centre line in the folded rail */
+  :root[data-side='collapsed'] .side__link { padding-inline: 20px; }
+  :root[data-side='collapsed'] .side__brand { padding-left: 13px; }
+  :root[data-side='collapsed'] .side__foot { padding-left: 25px; padding-right: 25px; }
+}
+@media (max-width: 900px) {
+  .side-toggle { display: none; }
+  .side__link { padding: 6px 4px; gap: 3px; }
+  .side__foot { display: none; }
+  .side__thumb { display: none; }
+  .side__nav[data-ready] .side__link.is-current { background: var(--ink); }
+}
+
+/* ---------- Page and content entrances (blur + rise) ---------- */
+@keyframes m-blur-rise { from { opacity: 0; filter: blur(10px); transform: translateY(14px); } }
+@keyframes m-blur-in { from { opacity: 0; filter: blur(8px); } }
+@keyframes m-blur-pop { from { opacity: 0; filter: blur(8px); transform: translateY(8px) scale(0.985); } }
+@keyframes m-soft-rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes v3-rise { from { opacity: 0; filter: blur(6px); transform: translateY(8px); } }
+@keyframes v3-pop { from { opacity: 0; filter: blur(8px); transform: translateY(10px) scale(0.985); } }
+
+.route-enter .page-head { animation: m-blur-rise var(--duration-slow) var(--ease-out) backwards; }
+.bento > .tile { animation: m-blur-rise var(--duration-slow) var(--ease-out) backwards; }
+.bento > .tile:nth-child(2) { animation-delay: calc(var(--stagger) * var(--motion) * 1ms); }
+.bento > .tile:nth-child(3) { animation-delay: calc(var(--stagger) * 2 * var(--motion) * 1ms); }
+.bento > .tile:nth-child(n + 4) { animation-delay: calc(var(--stagger) * 3 * var(--motion) * 1ms); }
+.panel { animation: m-blur-in var(--duration-slow) var(--ease-out) backwards; }
+.swap { display: inline-block; animation: m-blur-in var(--duration-base) var(--ease-out) backwards; }
+/* long lists: no blur (it would be 100 filters at once), only a light rise */
+.product-card, .history-item, .inv-history__item, .failure-row { animation-name: m-soft-rise; animation-fill-mode: backwards; }
+
+/* page-to-page: the old page blurs away before the next one blooms in */
+.page { transition: opacity var(--duration-base) var(--ease-in), filter var(--duration-base) var(--ease-in), transform var(--duration-base) var(--ease-in); }
+.page.is-leaving { opacity: 0.35; filter: blur(8px); transform: translateY(-6px); pointer-events: none; }
+
+/* content that is refreshing (next results page) stays visible, softened */
+.is-refreshing { opacity: 0.45; filter: blur(3px); transition: opacity var(--duration-base) var(--ease-out), filter var(--duration-base) var(--ease-out); pointer-events: none; }
+.results__list, .inv-table-wrap { transition: opacity var(--duration-base) var(--ease-out), filter var(--duration-base) var(--ease-out); }
+
+/* height changes (switching platform tabs, opening Advanced options) glide */
+.auto-height { overflow: clip; overflow-clip-margin: 16px; transition: height var(--duration-slow) var(--ease-out); }
+.adv::details-content { block-size: 0; overflow: clip; transition: block-size var(--duration-base) var(--ease-out), content-visibility var(--duration-base) allow-discrete; }
+.adv[open]::details-content { block-size: auto; }
+.adv__body { animation: none; }
+.media-convert, .media-picker, .cache-banner, .capped-warning { animation-name: m-blur-in; }
+
+/* ---------- Skeleton loading ---------- */
+@keyframes m-skeleton { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.skel {
+  display: block; min-height: 12px; border-radius: 10px; background-color: var(--surface-2);
+  background-image: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--text) 8%, transparent) 50%, transparent 70%);
+  background-size: 200% 100%; animation: m-skeleton 1.6s linear infinite;
+}
+.skel--line { height: 12px; }
+.skel--title { height: 18px; border-radius: 8px; }
+.skel--pill { height: 26px; border-radius: 999px; }
+.skel--fill { position: absolute; inset: 0; border-radius: 0; min-height: 0; }
+.skel--stat { height: 76px; border-radius: 18px; }
+.skel--bar { height: 8px; border-radius: 999px; }
+.skel-stack { display: grid; gap: 10px; }
+.skel-row { display: grid; gap: 8px; padding: 14px 16px; border-radius: 18px; background: var(--surface); box-shadow: 0 1px 0 var(--border-soft); }
+.skel-row + .skel-row { margin-top: 8px; }
+.skel-line-group { display: flex; gap: 10px; align-items: center; }
+.product-card--skeleton { pointer-events: none; }
+.product-card--skeleton .product-card__body { display: grid; gap: 8px; }
+.inv-table .skel { height: 14px; }
+.tile--skeleton { animation-name: m-blur-in; }
+:root[data-motion='off'] .skel { animation: none; }
+
+/* product images fade and de-blur once they have loaded */
+.product-card__media { overflow: hidden; background-image: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--text) 8%, transparent) 50%, transparent 70%); background-size: 200% 100%; animation: m-skeleton 1.6s linear infinite; }
+.product-card__media:has(img.is-loaded) { animation: none; background-image: none; }
+.product-card__media img { opacity: 0; filter: blur(14px); transform: scale(1.06); transition: opacity var(--duration-slow) var(--ease-out), filter var(--duration-slow) var(--ease-out), transform var(--duration-slow) var(--ease-out); }
+.product-card__media img.is-loaded { opacity: 1; filter: none; transform: none; }
+@media (hover: hover) and (pointer: fine) { .product-card:hover .product-card__media img.is-loaded { transform: scale(1.03); } }
+:root[data-motion='off'] .product-card__media { animation: none; }
+
+/* status chip while the first server check is running */
+.side__foot[data-state='checking'] .status-dot { animation: m-pulse 1.2s ease-in-out infinite; }
+@keyframes m-pulse { 50% { opacity: 0.35; } }
+:root[data-motion='off'] .side__foot[data-state='checking'] .status-dot { animation: none; }

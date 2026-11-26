@@ -8,8 +8,10 @@ import { probeShopifyStore, resolveStoreOrigin } from './engines/shopify.js';
 import { probeWooCommerceRestApi, resolveOrigin } from './engines/wordpress.js';
 import { probeIsMagento, resolveOrigin as magentoResolveOrigin } from './engines/magento.js';
 import { parseKeywordInput, MAX_SEARCH_PAGES } from './engines/amazon.js';
+import { parseConversion } from './imageConvert.js';
 import { createImportJob, MAX_IMPORTED_PRODUCTS } from './importJob.js';
-import { streamExtensionZip } from './extensionZip.js';
+import { PassThrough } from 'node:stream';
+import { streamExtensionZip, requestOrigin } from './extensionZip.js';
 import { createInventoryJob, startInventoryJob, getInventoryJob, listInventoryJobs, paginateInventory, cancelInventoryJob, resumeInventoryJob, deleteInventoryJob, deleteAllInventoryJobs } from './inventoryJob.js';
 
 export const router = Router();
@@ -259,7 +261,13 @@ router.post('/import', async (req, res, next) => {
 
 /** The browser extension as a ZIP, pointed at whichever address the dashboard is being reached on. */
 router.get('/extension.zip', (req, res, next) => {
-  streamExtensionZip(req, res).catch(next);
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', 'attachment; filename="store-scraper-extension.zip"');
+  const out = new PassThrough();
+  out.on('error', next);
+  out.pipe(res);
+  const headers = new Headers({ host: req.get('host') ?? '', 'x-forwarded-proto': req.get('x-forwarded-proto') ?? req.protocol });
+  streamExtensionZip(requestOrigin(headers), out).catch(next);
 });
 
 router.get('/jobs', (_req, res) => {
@@ -354,13 +362,15 @@ router.get('/jobs/:id/export-media.zip', (req, res) => {
   if (folderMode === 'invalid') {
     return res.status(400).json({ error: 'folder must be "sku" or "title".' });
   }
+  const conversion = parseConversion(req.query);
+  if (conversion.error) return res.status(400).json({ error: conversion.error });
   if (planMediaTasks(job, positions, folderMode).length === 0) {
     return res.status(400).json({ error: 'None of the products has an image at those numbers.' });
   }
 
   res.setHeader('Content-Type', 'application/zip');
   res.setHeader('Content-Disposition', `attachment; filename="media-${job.id}.zip"`);
-  streamMediaZip(job, res, positions, folderMode);
+  streamMediaZip(job, res, positions, folderMode, conversion);
 });
 
 /** Tells the UI which products (if any) will have images trimmed to 250 for the Shopify import file. */

@@ -7,3 +7,6 @@ _*.py
 _*.mjs
 .env
 .env.*
+.next/
+next-env.d.ts
+*.tsbuildinfo
