@@ -109,7 +109,8 @@ export function JobPanel({ job, onFailuresToggle, onResumed }: Props) {
         </div>
       </div>
       <div className="stats">
-        <div className="stat"><span>{scraped}</span><label>scraped</label></div>
+        <div className="stat"><span>{scraped}</span><label>products</label></div>
+        <div className="stat"><span>{(job.totalImages ?? 0).toLocaleString()}</span><label>images</label></div>
         <button type="button" className="stat stat--warn stat--clickable" hidden={job.failedCount === 0} onClick={onFailuresToggle}>
           <span>{job.failedCount}</span><label>failed — view</label>
         </button>

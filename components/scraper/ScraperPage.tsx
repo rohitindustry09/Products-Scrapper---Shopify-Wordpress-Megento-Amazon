@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, getErrorMessage } from '@/lib/api';
+import { api, getErrorMessage, post } from '@/lib/api';
 import { storage, useItemsPerLoad } from '@/lib/hooks';
 import { FINISHED_STATUSES, RUNNING_STATUSES, type JobSummary, type Page, type Product } from '@/lib/types';
 import { FailuresPanel } from './FailuresPanel';
@@ -10,6 +10,7 @@ import { JobPanel } from './JobPanel';
 import { NewScrapeCard } from './NewScrapeCard';
 import { ResultsPanel } from './ResultsPanel';
 import { JobSkeleton } from '../ui/Skeleton';
+import { Toast, type ToastState } from '../ui/Toast';
 
 const ACTIVE_JOB_KEY = 'scraper.activeJobId';
 const POLL_MS = 1500;
@@ -27,6 +28,10 @@ export function ScraperPage() {
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [resultsReady, setResultsReady] = useState(false);
   const [pageLoading, setPageLoading] = useState(false);
+  const [removing, setRemoving] = useState<ReadonlySet<Product>>(new Set());
+  const [toast, setToast] = useState<ToastState | null>(null);
+  // Bumped after a product is removed or restored, so the finished job's list is read again.
+  const [refreshNonce, setRefreshNonce] = useState(0);
   const scrollOnLoad = useRef(false);
 
   const loadHistory = useCallback(async () => {
@@ -74,9 +79,16 @@ export function ScraperPage() {
         if (summary.scrapedCount > 0) {
           const next = await api<Page<Product>>(`/jobs/${jobId}/results?offset=${page * pageSize}&limit=${pageSize}`);
           if (stopped) return;
+          // Removing the last product on a page leaves it empty: step back to the previous page.
+          if (next.items.length === 0 && page > 0) {
+            setPage(page - 1);
+            return;
+          }
           setResults(next);
           setResultsReady(true);
           setPageLoading(false);
+        } else {
+          setResults((current) => (current.total > 0 ? EMPTY_RESULTS : current));
         }
         if (FINISHED_STATUSES.includes(summary.status)) {
           void loadHistory();
@@ -94,7 +106,7 @@ export function ScraperPage() {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [jobId, page, pageSize, loadHistory]);
+  }, [jobId, page, pageSize, loadHistory, refreshNonce]);
 
   // The job card sits below the forms: bring it into view when the user starts, resumes or opens a job.
   useEffect(() => {
@@ -153,6 +165,45 @@ export function ScraperPage() {
 
   const openJob = (id: string) => watchJob(id, { scroll: true });
 
+  const restoreProduct = async (id: string, product: Product, index: number) => {
+    try {
+      await post(`/jobs/${id}/products`, { product, index });
+      setToast(null);
+      setRefreshNonce((value) => value + 1);
+      void loadHistory();
+    } catch (error) {
+      alert(`Couldn't undo: ${getErrorMessage(error)}`);
+    }
+  };
+
+  /** Removes an accidentally scraped product from the job. The card plays its exit animation while the server saves it. */
+  const removeProduct = async (product: Product) => {
+    if (!job) return;
+    const id = job.id;
+    // Position in the whole job, so products that share a page URL are told apart.
+    const position = page * pageSize + results.items.indexOf(product);
+    const motion = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--motion')) > 0;
+    setRemoving((current) => new Set(current).add(product));
+    try {
+      const [{ index }] = await Promise.all([
+        api<{ index: number }>(`/jobs/${id}/products`, { method: 'DELETE', body: JSON.stringify({ url: product.url, position }) }),
+        new Promise((resolve) => setTimeout(resolve, motion ? 260 : 0)),
+      ]);
+      setResults((current) => ({ total: Math.max(0, current.total - 1), items: current.items.filter((item) => item !== product) }));
+      setRefreshNonce((value) => value + 1);
+      void loadHistory();
+      setToast({ id: Date.now(), message: `Removed "${product.name}".`, actionLabel: 'Undo', onAction: () => void restoreProduct(id, product, index) });
+    } catch (error) {
+      alert(`Couldn't remove: ${getErrorMessage(error)}`);
+    } finally {
+      setRemoving((current) => {
+        const next = new Set(current);
+        next.delete(product);
+        return next;
+      });
+    }
+  };
+
   return (
     <>
       <div className="page-head">
@@ -174,12 +225,16 @@ export function ScraperPage() {
           loading={Boolean(job && job.scrapedCount > 0 && !resultsReady)}
           refreshing={pageLoading}
           total={results.total}
+          totalImages={job?.totalImages ?? 0}
           items={results.items}
           page={page}
           pageSize={pageSize}
           onPage={(next) => { setPageLoading(true); setPage(next); }}
+          removing={removing}
+          onRemove={removeProduct}
         />
       </div>
+      <Toast toast={toast} onClose={() => setToast(null)} />
     </>
   );
 }

@@ -145,3 +145,39 @@ html { scroll-behavior: smooth; scroll-padding-top: 76px; scrollbar-gutter: stab
 .side__foot[data-state='checking'] .status-dot { animation: m-pulse 1.2s ease-in-out infinite; }
 @keyframes m-pulse { 50% { opacity: 0.35; } }
 :root[data-motion='off'] .side__foot[data-state='checking'] .status-dot { animation: none; }
+
+/* ---------- Remove a product from the list (round x on every card) ---------- */
+.product-card__remove {
+  position: absolute; top: 10px; right: 10px; z-index: 3; display: grid; place-items: center; width: 30px; height: 30px; padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.55); border-radius: 50%; color: #fff; cursor: pointer;
+  background: rgba(10, 11, 16, 0.55); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  opacity: 0; transform: scale(0.8);
+  transition: opacity var(--duration-fast) var(--ease-out), transform var(--duration-base) var(--ease-spring), background-color var(--duration-fast) var(--ease-out);
+}
+.product-card__remove svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.product-card:hover .product-card__remove, .product-card:focus-within .product-card__remove, .product-card__remove:focus-visible { opacity: 1; transform: none; }
+.product-card__remove:hover { background: #d92d20; border-color: #d92d20; transform: scale(1.1); }
+.product-card__remove:active { transform: scale(0.92); }
+@media (hover: none) { .product-card__remove { opacity: 1; transform: none; } }
+.product-card.is-removing { pointer-events: none; animation: m-card-out var(--duration-base) var(--ease-in) forwards; }
+@keyframes m-card-out { to { opacity: 0; transform: scale(0.9); filter: blur(6px); } }
+
+/* ---------- Toast ---------- */
+.toast {
+  position: fixed; left: 50%; bottom: 28px; z-index: 120; display: flex; align-items: center; gap: 12px; max-width: min(520px, calc(100vw - 32px));
+  padding: 10px 10px 10px 18px; border-radius: 999px; background: var(--ink); color: var(--on-ink); box-shadow: var(--shadow-pop);
+  transform: translateX(-50%); animation: m-toast var(--duration-slow) var(--ease-out) backwards;
+}
+.toast__message { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 500; }
+.toast__action { flex: none; padding: 6px 14px; border: 0; border-radius: 999px; background: var(--blue); color: #fff; font: 600 13px/1 var(--font-body); cursor: pointer; }
+.toast__action:hover { background: #4d9bff; }
+.toast__close { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; opacity: 0.7; cursor: pointer; }
+.toast__close:hover { opacity: 1; background: color-mix(in srgb, var(--on-ink) 14%, transparent); }
+.toast__close svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+@keyframes m-toast { from { opacity: 0; filter: blur(8px); transform: translate(-50%, 16px); } }
+@media (max-width: 900px) { .toast { bottom: 92px; } }
+
+/* product / image totals beside the pager */
+.results__toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }
+.results__totals { margin: 0; font-size: 13.5px; color: var(--text-faint); }
+.results__totals strong { color: var(--text); font-weight: 700; letter-spacing: -0.01em; }

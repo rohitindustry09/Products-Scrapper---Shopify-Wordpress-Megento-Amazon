@@ -7,7 +7,10 @@
  */
 import { PassThrough, Readable } from 'node:stream';
 import { randomUUID } from 'node:crypto';
-import { persistJob, createJob, getJob, listJobs, paginateResults, findCachedJob, clampWorkers, deleteJob, deleteAllJobs, loadPersistedJobs } from './store.js';
+import {
+  persistJob, createJob, getJob, listJobs, paginateResults, findCachedJob, clampWorkers, deleteJob, deleteAllJobs, loadPersistedJobs,
+  removeJobProduct, restoreJobProduct, isJobRunning,
+} from './store.js';
 import { startJob } from './jobRunner.js';
 import { buildJobCsv } from './csvExport.js';
 import { buildShopifyImportCsv } from './shopifyImportCsv.js';
@@ -276,13 +279,41 @@ export function jobSummary({ params }) {
   const job = getJob(params.id);
   if (!job) return fail(404, 'Job not found.');
   const { products, failures, ...summary } = job;
-  return json({ ...summary, failureCount: failures.length, maxImages: maxExportPositions(job) });
+  const totalImages = products.reduce((sum, p) => sum + (p.images?.length ?? 0), 0);
+  return json({ ...summary, failureCount: failures.length, maxImages: maxExportPositions(job), totalImages });
 }
 
 export function jobResults({ params, query }) {
   const job = getJob(params.id);
   if (!job) return fail(404, 'Job not found.');
   return json(paginateResults(job, { offset: toInt(query.offset, 0), limit: toInt(query.limit, 50) }));
+}
+
+/** Removes one product (by its URL) from a finished job: for products that were scraped by accident. */
+export async function removeProduct({ params, body }) {
+  const job = getJob(params.id);
+  if (!job) return fail(404, 'Job not found.');
+  if (isJobRunning(job)) return fail(409, 'This job is still running. Wait for it to finish, or cancel it, then remove products.');
+  const url = typeof body?.url === 'string' ? body.url : '';
+  const productId = body?.productId ?? null;
+  const position = Number.isInteger(body?.position) ? body.position : undefined;
+  if (!url && productId === null && position === undefined) return fail(400, 'url is required.');
+  const removed = await removeJobProduct(job, { url, productId, position });
+  if (!removed) return fail(404, 'That product is not in this job any more.');
+  return json({ ok: true, index: removed.index, scrapedCount: job.scrapedCount });
+}
+
+/** Undo for removeProduct: puts the product back at its old position. */
+export async function restoreProduct({ params, body }) {
+  const job = getJob(params.id);
+  if (!job) return fail(404, 'Job not found.');
+  if (isJobRunning(job)) return fail(409, 'This job is still running.');
+  const product = body?.product;
+  if (!product || typeof product !== 'object' || typeof product.url !== 'string' || typeof product.name !== 'string') {
+    return fail(400, 'A product with a name and url is required.');
+  }
+  const index = await restoreJobProduct(job, product, Number(body.index));
+  return json({ ok: true, index, scrapedCount: job.scrapedCount });
 }
 
 export function jobFailures({ params }) {

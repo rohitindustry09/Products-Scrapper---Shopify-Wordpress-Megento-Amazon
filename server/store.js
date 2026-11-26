@@ -227,3 +227,38 @@ export function paginateResults(job, { offset = 0, limit = 50 }) {
     items: job.products.slice(start, end),
   };
 }
+
+/** Keeps the job's counters in step with its product list after a product was removed or put back. */
+const syncCounts = (job, change) => {
+  job.scrapedCount = job.products.length;
+  job.totalDiscovered = Math.max(job.scrapedCount, job.totalDiscovered + change);
+};
+
+/**
+ * Removes one product (found by its page URL, or its id when there is no URL) from a job, for products
+ * that were picked up by accident. Returns `{ index, product }` so the removal can be undone, or null when
+ * the product is not in the job. The caller must not call this while the job is still running.
+ */
+export async function removeJobProduct(job, { url, productId, position }) {
+  // The list position is checked against the URL first: products read by the extension can share one page URL.
+  const hinted = Number.isInteger(position) && job.products[position] && (!url || job.products[position].url === url) ? position : -1;
+  const index = hinted !== -1
+    ? hinted
+    : job.products.findIndex((p) => (url ? p.url === url : productId != null && String(p.productId) === String(productId)));
+  if (index === -1) return null;
+  const [product] = job.products.splice(index, 1);
+  syncCounts(job, -1);
+  await persistJob(job);
+  return { index, product };
+}
+
+/** Puts a removed product back where it was (undo). The position is clamped to the list. */
+export async function restoreJobProduct(job, product, index) {
+  const position = Math.min(Math.max(0, Number.isInteger(index) ? index : job.products.length), job.products.length);
+  job.products.splice(position, 0, product);
+  syncCounts(job, 1);
+  await persistJob(job);
+  return position;
+}
+
+export const isJobRunning = (job) => IN_PROGRESS_STATUSES.has(job.status);

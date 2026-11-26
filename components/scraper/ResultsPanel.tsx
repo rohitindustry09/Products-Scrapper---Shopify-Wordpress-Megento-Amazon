@@ -37,13 +37,22 @@ function ProductImage({ src, alt }: { src?: string; alt: string }) {
   );
 }
 
-function ProductCard({ product }: { product: Product }) {
+function ProductCard({ product, removing, onRemove }: { product: Product; removing: boolean; onRemove: (product: Product) => void }) {
   const fields = product.customFields ?? [];
   const videoCount = product.videos?.length ?? 0;
 
   return (
-    <article className="product-card">
+    <article className={`product-card${removing ? ' is-removing' : ''}`}>
       <div className="product-card__media">
+        <button
+          type="button"
+          className="product-card__remove"
+          title="Remove this product from the list"
+          aria-label={`Remove ${product.name} from the list`}
+          onClick={() => onRemove(product)}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
         <ProductImage src={product.images?.[0] || undefined} alt={product.name} />
         <StockBadge product={product} />
         <span className="product-card__media-count">{product.images?.length ?? 0} img{videoCount ? ` · ${videoCount} video` : ''}</span>
@@ -68,21 +77,27 @@ type Props = {
   /** True while another page is being fetched (the old one stays, softened). */
   refreshing: boolean;
   total: number;
+  /** Images across every product in the job (not just this page). */
+  totalImages: number;
   items: Product[];
   page: number;
   pageSize: number;
   onPage: (page: number) => void;
+  /** Products whose removal is in progress (they play their exit animation). */
+  removing: ReadonlySet<Product>;
+  onRemove: (product: Product) => void;
 };
 
-export function ResultsPanel({ loading, refreshing, total, items, page, pageSize, onPage }: Props) {
+export function ResultsPanel({ loading, refreshing, total, totalImages, items, page, pageSize, onPage, removing, onRemove }: Props) {
   return (
     <section className="tile is-main span-12 results" id="results" hidden={!loading && total === 0}>
       <div className="results__toolbar">
+        <p className="results__totals"><strong>{total.toLocaleString()}</strong> products · <strong>{totalImages.toLocaleString()}</strong> images</p>
         <Pager total={total} page={page} pageSize={pageSize} onPage={onPage} />
       </div>
       {loading ? <ResultsSkeleton /> : (
         <div className={`results__list${refreshing ? ' is-refreshing' : ''}`} data-list="">
-          {items.map((product, index) => <ProductCard key={`${product.url}-${index}`} product={product} />)}
+          {items.map((product, index) => <ProductCard key={`${product.url}-${index}`} product={product} removing={removing.has(product)} onRemove={onRemove} />)}
         </div>
       )}
     </section>

@@ -20,6 +20,8 @@ export interface JobSummary {
   totalDiscovered: number;
   failureCount?: number;
   maxImages?: number;
+  /** Every image link across all the job's products. */
+  totalImages?: number;
   cancelRequested?: boolean;
   finishedAt?: string;
   error?: string;

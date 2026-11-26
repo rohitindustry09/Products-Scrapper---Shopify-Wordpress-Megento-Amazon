@@ -45,6 +45,17 @@ button:disabled { opacity: 0.5; cursor: default; }
 #media[hidden] { display: none; }
 #media label { display: inline-flex; align-items: center; gap: 8px; color: var(--dim); }
 #mediaMsg { color: var(--faint); }
+.card .x {
+  position: absolute; top: 10px; right: 10px; z-index: 2; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.55); background: rgba(10, 11, 16, 0.55); color: #fff; cursor: pointer; box-shadow: none; min-height: 0;
+  opacity: 0; transform: scale(0.8); transition: opacity 0.2s ease, transform 0.25s var(--ease), background-color 0.2s ease;
+}
+.card .x svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.card:hover .x, .card .x:focus-visible { opacity: 1; transform: none; }
+.card .x:hover { background: #d92d20; border-color: #d92d20; transform: scale(1.1); }
+@media (hover: none) { .card .x { opacity: 1; transform: none; } }
+#removeNote { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }
+#removeNote button { min-height: 30px; padding: 0 14px; }
 #media .row { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; }
 #media input[type='number'], #media input[type='text'], #media select { font: inherit; padding: 6px 12px; min-height: 36px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink); }
 #media input[type='number'] { width: 110px; }
@@ -67,6 +78,7 @@ button:disabled { opacity: 0.5; cursor: default; }
   box-shadow: var(--shadow); transition: border-color 0.25s ease;
   animation: rise 0.3s var(--ease) both; animation-delay: calc(min(var(--i, 0), 12) * 40ms);
 }
+.card { position: relative; }
 .card:hover { border-color: var(--acc); }
 .card:nth-child(1) { --i: 0; } .card:nth-child(2) { --i: 1; } .card:nth-child(3) { --i: 2; } .card:nth-child(4) { --i: 3; }
 .card:nth-child(5) { --i: 4; } .card:nth-child(6) { --i: 5; } .card:nth-child(7) { --i: 6; } .card:nth-child(8) { --i: 7; }

@@ -3,6 +3,8 @@ import { previewMedia, startMediaDownload } from './api.js';
 const $ = (id) => document.getElementById(id);
 const runId = new URLSearchParams(location.search).get('run');
 let run = null;
+let allRuns = [];
+let lastRemoved = null; // { product, index } of the most recent x, for Undo
 
 // ------------------------------------------------------------ helpers
 const csvCell = (v) => (v == null ? '' : /[",\n\r]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
@@ -222,13 +224,43 @@ const safeUrl = (u) => (/^https?:/i.test(u) ? u : '#');
 
 function render() {
   const q = $('search').value.trim().toLowerCase();
-  const list = run.products.filter((p) => !q || [p.name, p.sku, p.vendor].some((v) => String(v || '').toLowerCase().includes(q)));
-  $('grid').innerHTML = list.map((p) => `
-    <article class="card">${p.images && p.images[0] ? `<img src="${esc(safeUrl(p.images[0]))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
+  const list = run.products.map((p, i) => ({ p, i })).filter(({ p }) => !q || [p.name, p.sku, p.vendor].some((v) => String(v || '').toLowerCase().includes(q)));
+  $('grid').innerHTML = list.map(({ p, i }) => `
+    <article class="card"><button class="x" data-remove="${i}" title="Remove this product from the list" aria-label="Remove ${esc(p.name)} from the list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>${p.images && p.images[0] ? `<img src="${esc(safeUrl(p.images[0]))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
       <div class="b"><a href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener">${esc(p.name)}</a>
         <div class="meta">${p.price != null ? `${esc(p.currency || '')} ${esc(p.price)}` : ''} ${p.sku ? `· ${esc(p.sku)}` : ''} · ${(p.images || []).length} images</div>
         ${(p.customFields || []).length ? `<details><summary>${p.customFields.length} fields</summary>${p.customFields.map((f) => `<div><b>${esc(f.label)}:</b> ${esc(f.value)}</div>`).join('')}</details>` : ''}
       </div></article>`).join('') || '<p>No matching products.</p>';
+}
+
+const imageTotal = () => run.products.reduce((sum, p) => sum + (p.images || []).length, 0);
+const subText = () => `${run.products.length.toLocaleString()} products · ${imageTotal().toLocaleString()} images${run.unreadable ? ` · ${run.unreadable} unreadable` : ''} · ${new Date(run.createdAt).toLocaleString()}`;
+
+/** Saves the run (and its product count in the run list) after products were removed or put back. */
+async function saveRun() {
+  allRuns = allRuns.map((r) => (r.id === run.id ? { ...r, count: run.products.length } : r));
+  await chrome.storage.local.set({ [`run:${run.id}`]: run, runs: allRuns });
+  $('sub').textContent = subText();
+  await showRuns(allRuns);
+  render();
+}
+
+/** The round x on a card: drops an accidentally listed product from this run, with Undo. */
+async function removeProduct(index) {
+  const [product] = run.products.splice(index, 1);
+  if (!product) return;
+  lastRemoved = { product, index };
+  $('removeText').textContent = `Removed "${product.name}".`;
+  $('removeNote').hidden = false;
+  await saveRun();
+}
+
+async function undoRemove() {
+  if (!lastRemoved) return;
+  run.products.splice(Math.min(lastRemoved.index, run.products.length), 0, lastRemoved.product);
+  lastRemoved = null;
+  $('removeNote').hidden = true;
+  await saveRun();
 }
 
 async function showRuns(runs) {
@@ -247,6 +279,7 @@ function wireMedia() {
 
 async function init() {
   const { runs = [] } = await chrome.storage.local.get('runs');
+  allRuns = runs;
   await showRuns(runs);
   const id = runId || (runs[0] && runs[0].id);
   const stored = id ? (await chrome.storage.local.get(`run:${id}`))[`run:${id}`] : null;
@@ -259,8 +292,13 @@ async function init() {
   }
   run = stored;
   $('title').textContent = run.host;
-  $('sub').textContent = `${run.products.length} products${run.unreadable ? ` · ${run.unreadable} unreadable` : ''} · ${new Date(run.createdAt).toLocaleString()}`;
+  $('sub').textContent = subText();
   render();
+  $('grid').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-remove]');
+    if (button) removeProduct(Number(button.dataset.remove)).catch((e) => { $('removeText').textContent = e.message; $('removeNote').hidden = false; });
+  });
+  $('undo').addEventListener('click', () => undoRemove().catch(() => {}));
   $('search').addEventListener('input', render);
   $('csv').addEventListener('click', () => download(`${run.host}-products.csv`, buildCsv(run.products), 'text/csv;charset=utf-8'));
   $('shopify').addEventListener('click', () => download(`${run.host}-shopify-import.csv`, buildShopifyCsv(run.products), 'text/csv;charset=utf-8'));
@@ -268,7 +306,7 @@ async function init() {
   wireMedia();
   $('del').addEventListener('click', async () => {
     if (!confirm('Delete this run from the extension?')) return;
-    await chrome.storage.local.set({ runs: runs.filter((r) => r.id !== run.id) });
+    await chrome.storage.local.set({ runs: allRuns.filter((r) => r.id !== run.id) });
     await chrome.storage.local.remove(`run:${run.id}`);
     location.href = 'results.html';
   });
