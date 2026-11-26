@@ -53,6 +53,31 @@ export async function startScrape(body) {
   return call(settings.serverUrl, '/scrape', { method: 'POST', body: JSON.stringify(payload) });
 }
 
+/**
+ * Asks the dashboard to download, convert and zip product images (format, quality, size cap, resize, rename), then
+ * returns the finished ZIP as a Blob. `payload` is { url, products, positions, folder, format, quality, maxKb, width, height, mp, rename }.
+ */
+export async function convertMedia(payload, { signal } = {}) {
+  const { serverUrl } = await getSettings();
+  let response;
+  try {
+    response = await fetch(`${serverUrl}/api/media/convert`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    });
+  } catch (error) {
+    if (error.name === 'AbortError') throw error;
+    throw new Error(`Can't reach the dashboard at ${serverUrl}. Start it on that computer with "npm run dashboard".`);
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || `The dashboard answered with an error (${response.status}).`);
+  }
+  return response.blob();
+}
+
 export const dashboardUrl = (serverUrl, jobId) => `${serverUrl}/?job=${encodeURIComponent(jobId)}`;
 
 /** Hands products the extension read straight from a website over to the dashboard as a finished job. */

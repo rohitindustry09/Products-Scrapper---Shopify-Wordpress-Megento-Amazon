@@ -1,4 +1,5 @@
-'use strict';
+import { convertMedia } from './api.js';
+
 const $ = (id) => document.getElementById(id);
 const runId = new URLSearchParams(location.search).get('run');
 let run = null;
@@ -104,9 +105,72 @@ function planMedia(positions) {
   return tasks;
 }
 
+// ------------------------------------------------------------ optional conversion (done by the dashboard)
+const LOSSLESS = new Set(['png', 'gif', 'tiff']);
+let converting = null; // AbortController of the conversion in flight
+
+/** The conversion options as the dashboard expects them, or null when nothing is being converted. */
+function conversionOptions() {
+  const format = $('mcFormat').value;
+  const maxKb = $('mcMaxKb').value.trim();
+  const width = $('mcWidth').value.trim();
+  const height = $('mcHeight').value.trim();
+  const rename = $('mcRename').value.trim();
+  const shrink = $('mcMp').checked;
+  const resize = Boolean(width && height);
+  if (format === 'original' && !maxKb && !resize && !rename && !shrink) return null;
+  const options = {};
+  if (format !== 'original') { options.format = format; options.quality = Number($('mcQuality').value); }
+  if (maxKb) options.maxKb = Number(maxKb);
+  if (resize) { options.width = Number(width); options.height = Number(height); }
+  if (shrink) options.mp = '1';
+  if (rename) options.rename = rename;
+  return options;
+}
+
+function conversionProblem() {
+  return Boolean($('mcWidth').value.trim()) !== Boolean($('mcHeight').value.trim()) ? 'Enter both a width and a height for a custom size, or clear both.' : '';
+}
+
+function syncConversionNote() {
+  const format = $('mcFormat').value;
+  $('mcQuality').disabled = format === 'original' || format === 'png' || format === 'gif';
+  $('mcQualityValue').textContent = $('mcQuality').value;
+  const notes = [];
+  if (format === 'original' && !conversionOptions()) notes.push('Images are downloaded straight by the browser, exactly as the store serves them.');
+  else if (LOSSLESS.has(format)) notes.push(`${format.toUpperCase()} output ignores the max size limit.`);
+  else if (format === 'jpg' || format === 'jpeg') notes.push('Transparent areas are filled white when saving as JPG/JPEG.');
+  $('mcNote').textContent = conversionProblem() || notes.join(' ');
+}
+
+/** Sends the image links and options to the dashboard and saves the ZIP it streams back. */
+async function exportConverted(options) {
+  const positions = String($('positions').value || 'all').trim() || 'all';
+  const products = run.products.map((p) => ({ name: p.name, sku: p.sku, productId: p.productId, slug: p.slug, images: unique(p.images) }));
+  converting = new AbortController();
+  $('mediaGo').disabled = true; $('mediaCancel').hidden = false;
+  const started = Date.now();
+  const timer = setInterval(() => { $('mediaMsg').textContent = `Converting on the dashboard… ${Math.round((Date.now() - started) / 1000)}s`; }, 500);
+  $('mediaMsg').textContent = 'Converting on the dashboard…';
+  try {
+    const blob = await convertMedia({ url: run.url, products, positions, folder: $('folder').value, ...options }, { signal: converting.signal });
+    download(`${run.host}-media.zip`, blob, 'application/zip');
+    $('mediaMsg').textContent = `Done in ${Math.round((Date.now() - started) / 1000)}s. Any image that could not be downloaded is listed inside the ZIP.`;
+  } catch (e) {
+    $('mediaMsg').textContent = e.name === 'AbortError' ? 'Cancelled.' : e.message;
+  } finally {
+    clearInterval(timer); converting = null;
+    $('mediaGo').disabled = false; $('mediaCancel').hidden = true;
+  }
+}
+
 async function exportMedia() {
   const positions = parsePositions($('positions').value);
   if (positions === 'invalid') { $('mediaMsg').textContent = 'Positions must be "all" or numbers like 1,2,3.'; return; }
+  const problem = conversionProblem();
+  if (problem) { $('mediaMsg').textContent = problem; return; }
+  const options = conversionOptions();
+  if (options) { await exportConverted(options); return; }
   const granted = await chrome.permissions.request({ origins: ['https://*/*', 'http://*/*'] });
   if (!granted) { $('mediaMsg').textContent = 'Image download needs permission to reach the image servers.'; return; }
 
@@ -169,6 +233,9 @@ async function init() {
   $('csv').addEventListener('click', () => download(`${run.host}-products.csv`, buildCsv(run.products), 'text/csv;charset=utf-8'));
   $('shopify').addEventListener('click', () => download(`${run.host}-shopify-import.csv`, buildShopifyCsv(run.products), 'text/csv;charset=utf-8'));
   $('mediaBtn').addEventListener('click', () => { $('media').hidden = !$('media').hidden; });
+  $('media').addEventListener('input', syncConversionNote);
+  $('mediaCancel').addEventListener('click', () => converting && converting.abort());
+  syncConversionNote();
   $('mediaGo').addEventListener('click', () => exportMedia().catch((e) => { $('mediaMsg').textContent = e.message; }));
   $('del').addEventListener('click', async () => {
     if (!confirm('Delete this run from the extension?')) return;

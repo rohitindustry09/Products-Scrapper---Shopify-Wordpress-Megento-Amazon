@@ -6,6 +6,7 @@
  * modules once per route, so `lib/runtime.ts` loads this file exactly once and every route shares that copy.
  */
 import { PassThrough, Readable } from 'node:stream';
+import { randomUUID } from 'node:crypto';
 import { persistJob, createJob, getJob, listJobs, paginateResults, findCachedJob, clampWorkers, deleteJob, deleteAllJobs, loadPersistedJobs } from './store.js';
 import { startJob } from './jobRunner.js';
 import { buildJobCsv } from './csvExport.js';
@@ -345,6 +346,56 @@ export function exportMedia({ params, query, signal }) {
   const out = new PassThrough();
   streamMediaZip(job, out, positions, folderMode, conversion);
   return streamResponse(out, { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="media-${job.id}.zip"` }, signal);
+}
+
+const MAX_CONVERT_PRODUCTS = 2000;
+const MAX_CONVERT_IMAGES = 6000;
+
+/** One product from the extension reduced to what the media export needs; only http(s) image links survive. */
+function toExportProduct(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const images = Array.isArray(raw.images) ? raw.images.filter((src) => typeof src === 'string' && /^https?:\/\//i.test(src)) : [];
+  if (images.length === 0) return null;
+  return {
+    name: typeof raw.name === 'string' ? raw.name : '',
+    sku: typeof raw.sku === 'string' ? raw.sku : '',
+    productId: raw.productId == null ? '' : String(raw.productId),
+    slug: typeof raw.slug === 'string' ? raw.slug : '',
+    images,
+  };
+}
+
+/**
+ * Media export for products that only exist in the browser extension: the extension sends the image links
+ * and the conversion options, the app downloads, converts and zips them, and streams the ZIP back.
+ * Nothing is stored, and the same options as the dashboard's own export apply (format, quality, size cap, resize, rename).
+ */
+export function convertMedia({ body, signal }) {
+  const { url, products, positions: positionText, folder } = body ?? {};
+  if (!Array.isArray(products) || products.length === 0) return fail(400, 'No products were sent.');
+  if (products.length > MAX_CONVERT_PRODUCTS) return fail(400, `Too many products in one go (limit ${MAX_CONVERT_PRODUCTS}).`);
+
+  const exportProducts = products.map(toExportProduct).filter(Boolean);
+  if (exportProducts.length === 0) return fail(400, 'None of the products has an image link.');
+  if (exportProducts.reduce((sum, p) => sum + p.images.length, 0) > MAX_CONVERT_IMAGES) {
+    return fail(400, `Too many images in one go (limit ${MAX_CONVERT_IMAGES}). Export fewer products or pick image numbers.`);
+  }
+
+  const positions = parsePositions(positionText);
+  if (positions === 'invalid') return fail(400, 'positions must be "all" or a comma-separated list of image numbers, like 1,2,3.');
+  const folderMode = parseFolderMode(folder);
+  if (folderMode === 'invalid') return fail(400, 'folder must be "sku" or "title".');
+  // The conversion parser reads query-style strings, so the JSON options are passed through as text.
+  const options = Object.fromEntries(Object.entries(body).filter(([, value]) => ['string', 'number', 'boolean'].includes(typeof value)).map(([key, value]) => [key, String(value)]));
+  const conversion = parseConversion(options);
+  if (conversion.error) return fail(400, conversion.error);
+
+  const job = { id: `extension-${randomUUID()}`, inputUrl: typeof url === 'string' ? url : '', products: exportProducts };
+  if (planMediaTasks(job, positions, folderMode).length === 0) return fail(400, 'None of the products has an image at those numbers.');
+
+  const out = new PassThrough();
+  streamMediaZip(job, out, positions, folderMode, conversion);
+  return streamResponse(out, { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="media.zip"' }, signal);
 }
 
 /** The browser extension as a ZIP, pointed at whichever address the dashboard is being reached on. */
