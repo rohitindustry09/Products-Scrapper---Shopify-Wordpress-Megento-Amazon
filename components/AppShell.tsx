@@ -27,6 +27,11 @@ const NAV: NavItem[] = [
     label: 'Exact Inventory',
     icon: <svg viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5v8l9 5 9-5V8zM3 8l9 5 9-5M12 13v8" /></svg>,
   },
+  {
+    href: '/media',
+    label: 'Media from CSV',
+    icon: <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" /><circle cx="9" cy="10" r="1.6" /><path d="M21 16l-5-5-8 8" /></svg>,
+  },
 ];
 
 function motionScale(): number {

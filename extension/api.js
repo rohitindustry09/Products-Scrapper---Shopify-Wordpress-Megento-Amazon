@@ -54,28 +54,35 @@ export async function startScrape(body) {
 }
 
 /**
- * Asks the dashboard to download, convert and zip product images (format, quality, size cap, resize, rename), then
- * returns the finished ZIP as a Blob. `payload` is { url, products, positions, folder, format, quality, maxKb, width, height, mp, rename }.
+ * Asks the dashboard what a media export would contain (and checks the CSV / products / options are valid) without
+ * downloading anything. `body` is { csv } or { url, products }, plus { positions, folder, format, quality, maxKb, width, height, mp, rename }.
+ * Resolves to { products, images, selected, site, ... } or throws an Error with the dashboard's explanation.
  */
-export async function convertMedia(payload, { signal } = {}) {
+export async function previewMedia(body) {
   const { serverUrl } = await getSettings();
-  let response;
-  try {
-    response = await fetch(`${serverUrl}/api/media/convert`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      signal,
-    });
-  } catch (error) {
-    if (error.name === 'AbortError') throw error;
-    throw new Error(`Can't reach the dashboard at ${serverUrl}. Start it on that computer with "npm run dashboard".`);
-  }
-  if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    throw new Error(data.error || `The dashboard answered with an error (${response.status}).`);
-  }
-  return response.blob();
+  return call(serverUrl, '/media/preview', { method: 'POST', body: JSON.stringify(body) });
+}
+
+/**
+ * Starts the media ZIP download. The request is a plain form post into a hidden frame, so the browser saves the streamed
+ * ZIP straight to disk: tens of thousands of images never have to fit in the extension's memory, and there is no size limit.
+ * `fields` are the options; give either `csv` (the file's text) or `products` + `url`.
+ */
+export async function startMediaDownload({ fields, csv, products, url }) {
+  const { serverUrl } = await getSettings();
+  const frame = Object.assign(document.createElement('iframe'), { hidden: true, name: `media-download-${Date.now()}` });
+  const form = Object.assign(document.createElement('form'), { method: 'POST', action: `${serverUrl}/api/media/convert`, target: frame.name, hidden: true });
+  const add = (name, value) => {
+    const input = Object.assign(document.createElement('textarea'), { name, value: String(value) });
+    form.appendChild(input);
+  };
+  Object.entries(fields).forEach(([name, value]) => add(name, value));
+  if (csv) add('csv', csv);
+  else add('payload', JSON.stringify({ url, products }));
+  document.body.append(frame, form);
+  form.submit();
+  // The download keeps going after the form is gone; clean the helper nodes up once it has had time to start.
+  setTimeout(() => { form.remove(); frame.remove(); }, 60_000);
 }
 
 export const dashboardUrl = (serverUrl, jobId) => `${serverUrl}/?job=${encodeURIComponent(jobId)}`;

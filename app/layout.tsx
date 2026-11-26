@@ -7,6 +7,7 @@ import './styles/v3.css';
 import './styles/shell.css';
 import './styles/saas.css';
 import './styles/motion.css';
+import './styles/media.css';
 
 export const metadata: Metadata = {
   title: 'Product Scraper — Store Scraper',

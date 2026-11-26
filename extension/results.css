@@ -54,7 +54,12 @@ button:disabled { opacity: 0.5; cursor: default; }
 .convert__title { margin: 0; font-weight: 600; }
 .convert__title span { font-weight: 400; color: var(--faint); font-size: 13px; }
 .note { margin: 0; min-height: 1.2em; font-size: 13px; color: var(--faint); }
-#mediaCancel[hidden] { display: none; }
+.filepick { display: inline-flex; align-items: center; gap: 10px; }
+.filepick input[type='file'] { font: inherit; max-width: 260px; color: var(--dim); }
+.filepick input[type='file']::file-selector-button { font: inherit; font-weight: 600; margin-right: 10px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink); cursor: pointer; }
+.filepick input[type='file']::file-selector-button:hover { border-color: var(--acc); background: var(--acc-soft); }
+#csvInfo { flex: 1 1 240px; }
+[hidden] { display: none !important; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
 .card {

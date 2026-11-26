@@ -1,4 +1,4 @@
-import { convertMedia } from './api.js';
+import { previewMedia, startMediaDownload } from './api.js';
 
 const $ = (id) => document.getElementById(id);
 const runId = new URLSearchParams(location.search).get('run');
@@ -107,7 +107,7 @@ function planMedia(positions) {
 
 // ------------------------------------------------------------ optional conversion (done by the dashboard)
 const LOSSLESS = new Set(['png', 'gif', 'tiff']);
-let converting = null; // AbortController of the conversion in flight
+let csvText = null; // text of a CSV chosen as the source instead of the stored run
 
 /** The conversion options as the dashboard expects them, or null when nothing is being converted. */
 function conversionOptions() {
@@ -137,30 +137,52 @@ function syncConversionNote() {
   $('mcQuality').disabled = format === 'original' || format === 'png' || format === 'gif';
   $('mcQualityValue').textContent = $('mcQuality').value;
   const notes = [];
-  if (format === 'original' && !conversionOptions()) notes.push('Images are downloaded straight by the browser, exactly as the store serves them.');
+  if (format === 'original' && !conversionOptions()) notes.push(csvText ? 'Images are zipped exactly as the store serves them.' : 'Images are downloaded straight by the browser, exactly as the store serves them.');
   else if (LOSSLESS.has(format)) notes.push(`${format.toUpperCase()} output ignores the max size limit.`);
   else if (format === 'jpg' || format === 'jpeg') notes.push('Transparent areas are filled white when saving as JPG/JPEG.');
   $('mcNote').textContent = conversionProblem() || notes.join(' ');
 }
 
-/** Sends the image links and options to the dashboard and saves the ZIP it streams back. */
-async function exportConverted(options) {
-  const positions = String($('positions').value || 'all').trim() || 'all';
-  const products = run.products.map((p) => ({ name: p.name, sku: p.sku, productId: p.productId, slug: p.slug, images: unique(p.images) }));
-  converting = new AbortController();
-  $('mediaGo').disabled = true; $('mediaCancel').hidden = false;
-  const started = Date.now();
-  const timer = setInterval(() => { $('mediaMsg').textContent = `Converting on the dashboard… ${Math.round((Date.now() - started) / 1000)}s`; }, 500);
-  $('mediaMsg').textContent = 'Converting on the dashboard…';
+/**
+ * Exports through the dashboard: the stored run's products or a chosen CSV, with any conversion options.
+ * The dashboard checks the request first (so a bad CSV is explained here), then the browser streams the ZIP to disk.
+ */
+async function exportViaDashboard(options) {
+  const fields = { positions: String($('positions').value || 'all').trim() || 'all', folder: $('folder').value, ...(options || {}) };
+  const source = csvText
+    ? { csv: csvText }
+    : { url: run.url, products: run.products.map((p) => ({ name: p.name, sku: p.sku, productId: p.productId, slug: p.slug, images: unique(p.images) })) };
+  $('mediaGo').disabled = true;
+  $('mediaMsg').textContent = 'Checking with the dashboard…';
   try {
-    const blob = await convertMedia({ url: run.url, products, positions, folder: $('folder').value, ...options }, { signal: converting.signal });
-    download(`${run.host}-media.zip`, blob, 'application/zip');
-    $('mediaMsg').textContent = `Done in ${Math.round((Date.now() - started) / 1000)}s. Any image that could not be downloaded is listed inside the ZIP.`;
+    const info = await previewMedia({ ...source, ...fields });
+    await startMediaDownload({ fields, ...source });
+    $('mediaMsg').textContent = `Download started: ${info.selected.toLocaleString()} images from ${info.products.toLocaleString()} products, saved as ${info.site}-media.zip by your browser. The dashboard fetches every image first, so it can take a while; keep it running.`;
   } catch (e) {
-    $('mediaMsg').textContent = e.name === 'AbortError' ? 'Cancelled.' : e.message;
+    $('mediaMsg').textContent = e.message;
   } finally {
-    clearInterval(timer); converting = null;
-    $('mediaGo').disabled = false; $('mediaCancel').hidden = true;
+    $('mediaGo').disabled = false;
+  }
+}
+
+/** Choosing a CSV makes it the source of the export; clearing it goes back to the stored run. */
+function setCsvSource(name, text) {
+  csvText = text;
+  $('csvInfo').textContent = text ? `Using ${name}: images from every row of the file.` : '';
+  $('csvClear').hidden = !text;
+  syncConversionNote();
+}
+
+async function pickCsv(file) {
+  $('mediaMsg').textContent = 'Reading the CSV…';
+  try {
+    const text = await file.text();
+    const info = await previewMedia({ csv: text, positions: 'all', folder: 'sku' });
+    setCsvSource(`${file.name} (${info.products.toLocaleString()} products, ${info.images.toLocaleString()} images)`, text);
+    $('mediaMsg').textContent = '';
+  } catch (e) {
+    setCsvSource('', null);
+    $('mediaMsg').textContent = e.message;
   }
 }
 
@@ -170,7 +192,7 @@ async function exportMedia() {
   const problem = conversionProblem();
   if (problem) { $('mediaMsg').textContent = problem; return; }
   const options = conversionOptions();
-  if (options) { await exportConverted(options); return; }
+  if (csvText || options) { await exportViaDashboard(options); return; }
   const granted = await chrome.permissions.request({ origins: ['https://*/*', 'http://*/*'] });
   if (!granted) { $('mediaMsg').textContent = 'Image download needs permission to reach the image servers.'; return; }
 
@@ -215,14 +237,24 @@ async function showRuns(runs) {
     : '';
 }
 
+function wireMedia() {
+  $('media').addEventListener('input', syncConversionNote);
+  $('csvFile').addEventListener('change', (event) => { const file = event.target.files[0]; event.target.value = ''; if (file) pickCsv(file); });
+  $('csvClear').addEventListener('click', () => setCsvSource('', null));
+  $('mediaGo').addEventListener('click', () => exportMedia().catch((e) => { $('mediaMsg').textContent = e.message; }));
+  syncConversionNote();
+}
+
 async function init() {
   const { runs = [] } = await chrome.storage.local.get('runs');
   await showRuns(runs);
   const id = runId || (runs[0] && runs[0].id);
   const stored = id ? (await chrome.storage.local.get(`run:${id}`))[`run:${id}`] : null;
   if (!stored) {
-    $('sub').textContent = 'No results yet. Open a store, click the extension, and scrape.';
-    document.querySelector('.toolbar').hidden = true;
+    $('sub').textContent = 'No results yet. Open a store, click the extension, and scrape. You can still download images from a CSV file below.';
+    ['search', 'csv', 'shopify', 'del', 'mediaBtn'].forEach((id) => { $(id).hidden = true; });
+    $('media').hidden = false;
+    wireMedia();
     return;
   }
   run = stored;
@@ -233,10 +265,7 @@ async function init() {
   $('csv').addEventListener('click', () => download(`${run.host}-products.csv`, buildCsv(run.products), 'text/csv;charset=utf-8'));
   $('shopify').addEventListener('click', () => download(`${run.host}-shopify-import.csv`, buildShopifyCsv(run.products), 'text/csv;charset=utf-8'));
   $('mediaBtn').addEventListener('click', () => { $('media').hidden = !$('media').hidden; });
-  $('media').addEventListener('input', syncConversionNote);
-  $('mediaCancel').addEventListener('click', () => converting && converting.abort());
-  syncConversionNote();
-  $('mediaGo').addEventListener('click', () => exportMedia().catch((e) => { $('mediaMsg').textContent = e.message; }));
+  wireMedia();
   $('del').addEventListener('click', async () => {
     if (!confirm('Delete this run from the extension?')) return;
     await chrome.storage.local.set({ runs: runs.filter((r) => r.id !== run.id) });

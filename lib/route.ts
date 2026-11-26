@@ -17,6 +17,27 @@ interface RouteOptions {
   body?: boolean;
 }
 
+/** JSON, or a form post (fields as strings; an optional `payload` field holds JSON that is merged in). */
+async function readBody(request: Request): Promise<Record<string, unknown>> {
+  const type = request.headers.get('content-type') ?? '';
+  if (!type.includes('application/x-www-form-urlencoded') && !type.includes('multipart/form-data')) {
+    return request.json().catch(() => ({}));
+  }
+  const fields: Record<string, unknown> = {};
+  for (const [key, value] of (await request.formData()).entries()) {
+    if (typeof value === 'string') fields[key] = value;
+  }
+  if (typeof fields.payload === 'string') {
+    try {
+      Object.assign(fields, JSON.parse(fields.payload));
+    } catch {
+      /* a bad payload is reported by the handler as missing products */
+    }
+    delete fields.payload;
+  }
+  return fields;
+}
+
 interface RouteContext {
   params?: Promise<Record<string, string>>;
 }
@@ -26,7 +47,7 @@ export function route(name: HandlerName, options: RouteOptions = {}) {
   return async (request: Request, context: RouteContext): Promise<Response> => {
     const module = await handlers();
     const handler = module[name] as unknown as (ctx: HandlerContext) => Response | Promise<Response>;
-    const body = options.body ? await request.json().catch(() => ({})) : {};
+    const body = options.body ? await readBody(request) : {};
     return handler({
       query: Object.fromEntries(new URL(request.url).searchParams),
       body,

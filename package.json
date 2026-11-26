@@ -10,7 +10,7 @@
     "shopify-export": "node src/shopify-export.js",
     "dashboard": "next dev -p 4173",
     "inventory-crawl": "node src/shopify-inventory-crawler/cli.js",
-    "test": "node --test tests/imageConvert.test.js",
+    "test": "node --test tests/imageConvert.test.js tests/mediaCsv.test.js",
     "dev": "next dev -p 4173",
     "build": "next build",
     "legacy": "node server/app.js",

@@ -65,12 +65,15 @@ export interface MediaExportModel {
   state: MediaState;
   update: (patch: Partial<MediaState>) => void;
   chipCount: number;
+  /** Download link for a stored job (null when there is no job or the options are not valid). */
   href: string | null;
+  /** The options as form fields (positions, folder, conversion), or null while they are not valid. */
+  fields: Record<string, string> | null;
   title: string;
 }
 
 /** Everything the media export needs: chosen image numbers, folder naming and conversion settings, and the resulting download link. */
-export function useMediaExport(jobId: string, maxImages: number): MediaExportModel {
+export function useMediaExport(jobId: string | null, maxImages: number): MediaExportModel {
   const [state, setState] = useState<MediaState>(INITIAL);
   const chipCount = Math.min(maxImages, MAX_MEDIA_CHIPS);
   const update = (patch: Partial<MediaState>) => setState((current) => ({ ...current, ...patch }));
@@ -80,6 +83,7 @@ export function useMediaExport(jobId: string, maxImages: number): MediaExportMod
   const positions = selection.includes('all') ? 'all' : selection.map(Number).sort((a, b) => a - b).join(',');
 
   let href: string | null = null;
+  let fields: Record<string, string> | null = null;
   let title = '';
   if (selection.length === 0) {
     title = 'Pick All, or at least one image number, to enable the export.';
@@ -88,20 +92,22 @@ export function useMediaExport(jobId: string, maxImages: number): MediaExportMod
   } else {
     const params = new URLSearchParams({ positions, folder: state.folder });
     conversionQuery(state).forEach((value, key) => params.set(key, value));
-    href = `/api/jobs/${jobId}/export-media.zip?${params}`;
+    fields = Object.fromEntries(params);
+    href = jobId ? `/api/jobs/${jobId}/export-media.zip?${params}` : null;
     title = positions === 'all'
       ? "ZIP of every product's images, one folder per product: site-domain/SKU/1.jpg, 2.jpg, ..."
       : `ZIP with only image number ${positions.replace(/,/g, ', ')} from each product, named by that number.`;
   }
-  return { state: { ...state, selection }, update, chipCount, href, title };
+  return { state: { ...state, selection }, update, chipCount, href, fields, title };
 }
 
 type Props = {
   model: MediaExportModel;
+  title?: string;
 };
 
 /** The "Media export" section: which image numbers, how to name folders, and optional format conversion. */
-export function MediaExportOptions({ model }: Props) {
+export function MediaExportOptions({ model, title = 'Media export' }: Props) {
   const { state, update, chipCount } = model;
   const hasImages = chipCount > 0;
   const qualityDisabled = state.format === 'original' || state.format === 'png' || state.format === 'gif';
@@ -119,7 +125,7 @@ export function MediaExportOptions({ model }: Props) {
 
   return (
     <div className="job__export">
-      <p className="job__export-title">Media export</p>
+      <p className="job__export-title">{title}</p>
       <div className="media-picker" hidden={!hasImages}>
         <span className="media-picker__label" id="media-picker-label">Images to export</span>
         <div className="media-picker__chips" role="group" aria-labelledby="media-picker-label">

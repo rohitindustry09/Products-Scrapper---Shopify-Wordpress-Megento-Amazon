@@ -1,0 +1,30 @@
+/* "Media from CSV" page: the drop zone, the CSV summary and its sample list. Tokens only, so light/dark follow the theme. */
+.dropzone {
+  position: relative; display: grid; justify-items: center; gap: 6px; margin-top: 16px; padding: 34px 20px; text-align: center; cursor: pointer;
+  border: 1.5px dashed var(--border); border-radius: 22px; background: var(--surface);
+  transition: border-color var(--duration-base) var(--ease-out), background-color var(--duration-base) var(--ease-out), transform var(--duration-base) var(--ease-out);
+}
+.dropzone:hover, .dropzone:focus-within { border-color: var(--blue); background: var(--accent-soft); }
+.dropzone.is-dragging { border-color: var(--blue); background: var(--accent-soft); transform: scale(1.01); }
+.dropzone.has-file { border-style: solid; }
+.dropzone input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.dropzone__icon { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); }
+.dropzone__icon svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.dropzone__title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; letter-spacing: -0.01em; }
+.dropzone__hint { max-width: 38ch; font-size: 13px; line-height: 1.5; color: var(--text-faint); }
+
+.csv-summary .stats { margin-top: 14px; }
+.csv-summary__site { margin: 14px 0 0; }
+.csv-summary code { padding: 1px 8px; border-radius: 8px; background: var(--accent-soft); color: var(--accent-text); }
+.csv-sample { display: grid; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
+.csv-sample li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 12px 8px 8px; border-radius: 16px; background: var(--surface); box-shadow: 0 1px 0 var(--border-soft); }
+.csv-sample img { width: 44px; height: 44px; border-radius: 12px; object-fit: cover; background: var(--surface-2); }
+.csv-sample__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 600; }
+.csv-sample__meta { font-size: 12px; color: var(--text-faint); white-space: nowrap; }
+
+/* the export card is always open here, so its options need no "hidden until results" behaviour */
+.csv-export .job__export { display: block; margin-top: 18px; }
+.csv-export .job__export-title { margin-bottom: 8px; }
+
+/* the "download started" notice is good news, not a warning */
+.csv-export .capped-warning { border-color: color-mix(in srgb, var(--blue) 35%, transparent); background: var(--accent-soft); color: var(--accent-text); }

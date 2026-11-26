@@ -82,6 +82,12 @@ npm run build && npm start   # production build
 ```
 
 Opens at `http://localhost:4173` (the browser extension is pointed at that port).
+
+**Media from CSV** (sidebar, or the extension's results page): pick a products CSV (the extension's or the
+dashboard's *Export CSV*, or a Shopify import file) and download every product's images as one ZIP, optionally converted
+(format, quality, size cap, resize, rename). There is no limit on products or images: the ZIP streams to disk through a
+plain form post to `POST /api/media/convert`; `POST /api/media/preview` checks the file first.
+
 The dashboard is a **Next.js (App Router) + React + TypeScript** app. The previous
 Express + vanilla-JS version is kept in `legacy/` and still runs with `npm run legacy`.
 

@@ -20,6 +20,13 @@
     <button id="del" class="ghost">Delete this run</button>
   </section>
   <section id="media" hidden>
+    <div class="row source">
+      <label class="filepick">Download from a CSV file instead
+        <input id="csvFile" type="file" accept=".csv,text/csv">
+      </label>
+      <span id="csvInfo" class="note"></span>
+      <button id="csvClear" class="ghost" hidden>Use this run</button>
+    </div>
     <div class="row">
       <label>Image positions <input id="positions" value="all" size="10" title='"all" or e.g. 1,2,3'></label>
       <label>Folder name
@@ -51,7 +58,6 @@
     </div>
     <div class="row">
       <button id="mediaGo">Download ZIP</button>
-      <button id="mediaCancel" class="ghost" hidden>Cancel</button>
       <span id="mediaMsg" role="status"></span>
     </div>
   </section>

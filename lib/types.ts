@@ -92,6 +92,18 @@ export interface InventoryRow {
   variant: InventoryVariant;
 }
 
+export interface MediaPreview {
+  products: number;
+  images: number;
+  selected: number;
+  maxImages: number;
+  positionCounts: number[];
+  site: string;
+  rows?: number;
+  skipped?: number;
+  sample: Array<{ name: string; sku: string; image: string; imageCount: number }>;
+}
+
 export interface Page<T> {
   total: number;
   items: T[];

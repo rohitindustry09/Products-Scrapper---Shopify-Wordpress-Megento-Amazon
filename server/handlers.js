@@ -11,12 +11,13 @@ import { persistJob, createJob, getJob, listJobs, paginateResults, findCachedJob
 import { startJob } from './jobRunner.js';
 import { buildJobCsv } from './csvExport.js';
 import { buildShopifyImportCsv } from './shopifyImportCsv.js';
-import { streamMediaZip, isMediaExportInProgress, parsePositions, parseFolderMode, planMediaTasks, maxExportPositions } from './mediaExport.js';
+import { streamMediaZip, isMediaExportInProgress, parsePositions, parseFolderMode, planMediaTasks, maxExportPositions, imagesForExport } from './mediaExport.js';
 import { probeShopifyStore, resolveStoreOrigin } from './engines/shopify.js';
 import { probeWooCommerceRestApi, resolveOrigin } from './engines/wordpress.js';
 import { probeIsMagento, resolveOrigin as magentoResolveOrigin } from './engines/magento.js';
 import { parseKeywordInput, MAX_SEARCH_PAGES } from './engines/amazon.js';
 import { parseConversion } from './imageConvert.js';
+import { productsFromCsv, siteOf } from './mediaCsv.js';
 import { createImportJob, MAX_IMPORTED_PRODUCTS } from './importJob.js';
 import { streamExtensionZip, requestOrigin } from './extensionZip.js';
 import {
@@ -348,54 +349,99 @@ export function exportMedia({ params, query, signal }) {
   return streamResponse(out, { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="media-${job.id}.zip"` }, signal);
 }
 
-const MAX_CONVERT_PRODUCTS = 2000;
-const MAX_CONVERT_IMAGES = 6000;
-
-/** One product from the extension reduced to what the media export needs; only http(s) image links survive. */
+/** One product reduced to what the media export needs; only http(s) image links survive. */
 function toExportProduct(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const images = Array.isArray(raw.images) ? raw.images.filter((src) => typeof src === 'string' && /^https?:\/\//i.test(src)) : [];
   if (images.length === 0) return null;
+  const text = (value) => (typeof value === 'string' ? value : '');
   return {
-    name: typeof raw.name === 'string' ? raw.name : '',
-    sku: typeof raw.sku === 'string' ? raw.sku : '',
+    name: text(raw.name),
+    sku: text(raw.sku),
     productId: raw.productId == null ? '' : String(raw.productId),
-    slug: typeof raw.slug === 'string' ? raw.slug : '',
+    slug: text(raw.slug),
     images,
   };
 }
 
+/** Options the conversion parser reads: query-style strings, taken from the JSON or form body. */
+const conversionOptionsOf = (body) => Object.fromEntries(
+  Object.entries(body)
+    .filter(([, value]) => ['string', 'number', 'boolean'].includes(typeof value))
+    .map(([key, value]) => [key, String(value)]),
+);
+
 /**
- * Media export for products that only exist in the browser extension: the extension sends the image links
- * and the conversion options, the app downloads, converts and zips them, and streams the ZIP back.
- * Nothing is stored, and the same options as the dashboard's own export apply (format, quality, size cap, resize, rename).
+ * Validates a media-export request and works out what it would download. The products come from the request
+ * itself (`products`, sent by the extension) or from a products CSV (`csv`, a file the user picked).
+ * There is deliberately no cap on products or images: the ZIP is streamed, so size only costs time.
  */
-export function convertMedia({ body, signal }) {
-  const { url, products, positions: positionText, folder } = body ?? {};
-  if (!Array.isArray(products) || products.length === 0) return fail(400, 'No products were sent.');
-  if (products.length > MAX_CONVERT_PRODUCTS) return fail(400, `Too many products in one go (limit ${MAX_CONVERT_PRODUCTS}).`);
+function prepareMediaExport(body) {
+  const { positions: positionText, folder } = body ?? {};
+  let products = body?.products;
+  let url = typeof body?.url === 'string' ? body.url : '';
+  let csvInfo = null;
+
+  if (typeof body?.csv === 'string' && body.csv.trim()) {
+    const parsed = productsFromCsv(body.csv);
+    if (parsed.error) return { error: parsed.error };
+    products = parsed.products;
+    url = parsed.url;
+    csvInfo = { rows: parsed.rows, skipped: parsed.skipped };
+  }
+  if (!Array.isArray(products) || products.length === 0) return { error: 'No products were sent.' };
 
   const exportProducts = products.map(toExportProduct).filter(Boolean);
-  if (exportProducts.length === 0) return fail(400, 'None of the products has an image link.');
-  if (exportProducts.reduce((sum, p) => sum + p.images.length, 0) > MAX_CONVERT_IMAGES) {
-    return fail(400, `Too many images in one go (limit ${MAX_CONVERT_IMAGES}). Export fewer products or pick image numbers.`);
-  }
+  if (exportProducts.length === 0) return { error: 'None of the products has an image link.' };
 
   const positions = parsePositions(positionText);
-  if (positions === 'invalid') return fail(400, 'positions must be "all" or a comma-separated list of image numbers, like 1,2,3.');
+  if (positions === 'invalid') return { error: 'positions must be "all" or a comma-separated list of image numbers, like 1,2,3.' };
   const folderMode = parseFolderMode(folder);
-  if (folderMode === 'invalid') return fail(400, 'folder must be "sku" or "title".');
-  // The conversion parser reads query-style strings, so the JSON options are passed through as text.
-  const options = Object.fromEntries(Object.entries(body).filter(([, value]) => ['string', 'number', 'boolean'].includes(typeof value)).map(([key, value]) => [key, String(value)]));
-  const conversion = parseConversion(options);
-  if (conversion.error) return fail(400, conversion.error);
+  if (folderMode === 'invalid') return { error: 'folder must be "sku" or "title".' };
+  const conversion = parseConversion(conversionOptionsOf(body));
+  if (conversion.error) return { error: conversion.error };
 
-  const job = { id: `extension-${randomUUID()}`, inputUrl: typeof url === 'string' ? url : '', products: exportProducts };
-  if (planMediaTasks(job, positions, folderMode).length === 0) return fail(400, 'None of the products has an image at those numbers.');
+  const job = { id: `export-${randomUUID()}`, inputUrl: url, products: exportProducts };
+  const tasks = planMediaTasks(job, positions, folderMode);
+  if (tasks.length === 0) return { error: 'None of the products has an image at those numbers.' };
+
+  return {
+    job, positions, folderMode, conversion,
+    stats: {
+      products: exportProducts.length,
+      images: exportProducts.reduce((sum, p) => sum + p.images.length, 0),
+      selected: tasks.length,
+      maxImages: maxExportPositions(job),
+      // positionCounts[k - 1] = how many products have an image number k
+      positionCounts: Array.from({ length: maxExportPositions(job) }, (_, k) => exportProducts.filter((p) => imagesForExport(p).length > k).length),
+      site: siteOf(url),
+      ...csvInfo,
+      sample: exportProducts.slice(0, 6).map((p) => ({ name: p.name || p.slug || p.sku, sku: p.sku, image: p.images[0], imageCount: p.images.length })),
+    },
+  };
+}
+
+/** Dry run of the media export: what a CSV (or the extension's products) contains and what would be downloaded. Nothing is fetched. */
+export function mediaPreview({ body }) {
+  const prepared = prepareMediaExport(body);
+  if (prepared.error) return fail(400, prepared.error);
+  return json(prepared.stats);
+}
+
+/**
+ * Media export for products that are not stored on the dashboard: the extension's products, or any products CSV.
+ * The app downloads, converts and zips the images and streams the ZIP back, with the same options as the dashboard's
+ * own export (format, quality, size cap, resize, rename). Nothing is stored. The request may be JSON or a plain form
+ * post, so a browser can save a very large ZIP straight to disk instead of holding it in memory.
+ */
+export function convertMedia({ body, signal }) {
+  const prepared = prepareMediaExport(body);
+  if (prepared.error) return fail(400, prepared.error);
 
   const out = new PassThrough();
-  streamMediaZip(job, out, positions, folderMode, conversion);
-  return streamResponse(out, { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="media.zip"' }, signal);
+  streamMediaZip(prepared.job, out, prepared.positions, prepared.folderMode, prepared.conversion);
+  const filename = `${prepared.stats.site}-media.zip`;
+  return streamResponse(out, { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${filename}"` }, signal);
 }
 
 /** The browser extension as a ZIP, pointed at whichever address the dashboard is being reached on. */
