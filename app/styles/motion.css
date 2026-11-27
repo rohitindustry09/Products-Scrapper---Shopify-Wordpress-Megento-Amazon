@@ -181,3 +181,35 @@ html { scroll-behavior: smooth; scroll-padding-top: 76px; scrollbar-gutter: stab
 .results__toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }
 .results__totals { margin: 0; font-size: 13.5px; color: var(--text-faint); }
 .results__totals strong { color: var(--text); font-weight: 700; letter-spacing: -0.01em; }
+
+/* ---------- Phone bottom bar: five equal icon tabs, one short word each ---------- */
+.nav__short { display: none; }
+@media (max-width: 900px) {
+  .side { padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); border-radius: 24px 24px 0 0; }
+  .side__nav { gap: 2px; align-items: stretch; }
+  .side__link, .side__link.is-current, .side__nav[data-ready] .side__link.is-current {
+    flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; align-items: center; gap: 4px; height: auto; min-height: 58px;
+    padding: 6px 2px 5px; border-radius: 18px; background: transparent; color: var(--text-faint); text-align: center; white-space: nowrap;
+  }
+  .side__link:hover { background: transparent; }
+  .side__link.is-current, .side__nav[data-ready] .side__link.is-current { color: var(--text); font-weight: 700; }
+  .nav__label { display: none; }
+  .nav__short { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 10.5px; font-weight: 600; letter-spacing: 0; line-height: 1.1; }
+  /* the icon sits in a pill that turns solid for the current tab */
+  .side__link .nav__icon { width: 52px; height: 30px; border-radius: 999px; transition: background-color var(--duration-base) var(--ease-out), color var(--duration-base) var(--ease-out); }
+  .side__link .nav__icon svg { width: 21px; height: 21px; }
+  .side__link.is-current .nav__icon { background: var(--ink); color: var(--on-ink); }
+  .side__link[aria-expanded='true'] .nav__icon { background: color-mix(in srgb, var(--text) 10%, transparent); }
+}
+
+/* ---------- Appearance: always the round button at the top right of the header ---------- */
+.topbar-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.topbar-icon {
+  display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; padding: 0; border: 1px solid var(--border-soft); border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 80%, transparent); color: var(--text-dim); cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out);
+}
+.topbar-icon:hover, .topbar-icon[aria-expanded='true'] { border-color: var(--blue); color: var(--accent-text); background: var(--accent-soft); }
+.topbar-icon:active { transform: scale(0.94); }
+.topbar-icon .nav__icon { display: grid; place-items: center; }
+.topbar-icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }

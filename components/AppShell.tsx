@@ -13,6 +13,8 @@ const DESKTOP_QUERY = '(min-width: 901px)';
 interface NavItem {
   href: string;
   label: string;
+  /** One short word for the phone's bottom bar. */
+  short: string;
   icon: ReactNode;
 }
 
@@ -20,16 +22,19 @@ const NAV: NavItem[] = [
   {
     href: '/',
     label: 'Product Scraper',
+    short: 'Scraper',
     icon: <svg viewBox="0 0 24 24"><path d="M3 3h2l.4 2M7 13h10l3-8H5.4M7 13L5.4 5M7 13l-2 4h14" /><circle cx="9" cy="20" r="1" /><circle cx="17" cy="20" r="1" /></svg>,
   },
   {
     href: '/inventory',
     label: 'Exact Inventory',
+    short: 'Inventory',
     icon: <svg viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5v8l9 5 9-5V8zM3 8l9 5 9-5M12 13v8" /></svg>,
   },
   {
     href: '/media',
     label: 'Media from CSV',
+    short: 'Media',
     icon: <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" /><circle cx="9" cy="10" r="1.6" /><path d="M21 16l-5-5-8 8" /></svg>,
   },
 ];
@@ -132,21 +137,17 @@ export function AppShell({ children }: { children: ReactNode }) {
               className={`side__link${item === current ? ' is-current' : ''}`}
               href={item.href}
               title={item.label}
+              aria-label={item.label}
               aria-current={item === current ? 'page' : undefined}
               onClick={(event) => goTo(event, item.href)}
             >
-              <span className="nav__icon" aria-hidden="true">{item.icon}</span><span className="nav__label">{item.label}</span>
+              <span className="nav__icon" aria-hidden="true">{item.icon}</span><span className="nav__label">{item.label}</span><span className="nav__short" aria-hidden="true">{item.short}</span>
             </Link>
           ))}
           <p className="side__label">Tools</p>
-          <button type="button" className="side__link" id="extension-btn" title="Browser extension" aria-haspopup="dialog" aria-expanded={extensionOpen} onClick={() => setExtensionOpen(true)}>
+          <button type="button" className="side__link" id="extension-btn" title="Browser extension" aria-label="Browser extension" aria-haspopup="dialog" aria-expanded={extensionOpen} onClick={() => setExtensionOpen(true)}>
             <span className="nav__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 4a2 2 0 114 0v1h3a1 1 0 011 1v3h1a2 2 0 110 4h-1v3a1 1 0 01-1 1h-3v-1a2 2 0 10-4 0v1H7a1 1 0 01-1-1v-3H5a2 2 0 110-4h1V6a1 1 0 011-1h3V4z" /></svg></span>
-            <span className="nav__label">Browser extension</span>
-          </button>
-          {/* ui.js turns this button into the Appearance popover. */}
-          <button type="button" className="side__link" id="appearance-btn" title="Appearance">
-            <span className="nav__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg></span>
-            <span className="nav__label">Appearance</span>
+            <span className="nav__label">Browser extension</span><span className="nav__short" aria-hidden="true">Extension</span>
           </button>
         </nav>
         <ServerStatus />
@@ -170,6 +171,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             </svg>
           </button>
           <nav className="crumbs" aria-label="Breadcrumb"><span>Workspace</span><span className="crumbs__sep" aria-hidden="true">/</span><strong key={current.href} className="swap">{current.label}</strong></nav>
+          <div className="topbar-actions">
+            {/* ui.js turns this button into the Appearance popover (theme, motion, density...). */}
+            <button type="button" className="topbar-icon" id="appearance-btn" title="Appearance" aria-label="Appearance">
+              <span className="nav__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg></span>
+            </button>
+          </div>
         </header>
         <main id="main" className={`page${leaving ? ' is-leaving' : ''}`}>{children}</main>
       </div>
