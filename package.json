@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Scrapes WooCommerce product data from blesskin.in category pages",
   "scripts": {
-    "start": "next start -p 4173",
+    "start": "node scripts/start.mjs",
     "scrape": "node src/index.js",
     "shopify-export": "node src/shopify-export.js",
     "dashboard": "next dev -p 4173",
