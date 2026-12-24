@@ -124,10 +124,12 @@ export function parseFolderMode(value) {
  * One folder name per product: its SKU (default) or its title. Two products that would share a
  * name (same title, or same SKU) get " (2)", " (3)" ... so their images never overwrite each other.
  */
-function productFolderNames(job, mode) {
+function productFolderNames(job, mode, { titleFallback = false } = {}) {
   const used = new Map();
   return job.products.map((product, index) => {
-    const base = (mode === 'title' && titleToFolderName(product.name)) || deriveSkuFolder(product, index);
+    // titleFallback: a product without a SKU is named by its title rather than by an internal id or address.
+    const useTitle = mode === 'title' || (titleFallback && !product.sku);
+    const base = (useTitle && titleToFolderName(product.name)) || deriveSkuFolder(product, index);
     const key = base.toLowerCase();
     const count = (used.get(key) ?? 0) + 1;
     used.set(key, count);
@@ -136,9 +138,10 @@ function productFolderNames(job, mode) {
 }
 
 /** One download task per selected image: `<site>/<SKU or title>/<position>.<ext>`. */
-export function planMediaTasks(job, positions = null, folderMode = 'sku') {
-  const siteFolder = deriveSiteFolder(job);
-  const folders = productFolderNames(job, folderMode);
+export function planMediaTasks(job, positions = null, folderMode = 'sku', { flat = false } = {}) {
+  // `flat` puts the product folders at the top of the ZIP instead of inside a site folder.
+  const prefix = flat ? '' : `${deriveSiteFolder(job)}/`;
+  const folders = productFolderNames(job, folderMode, { titleFallback: flat });
   return job.products.flatMap((product, productIndex) => {
     const skuFolder = folders[productIndex];
     return imagesForExport(product)
@@ -146,7 +149,7 @@ export function planMediaTasks(job, positions = null, folderMode = 'sku') {
       .filter((image) => positions === null || positions.has(image.position))
       .map((image) => ({
         imageUrl: image.imageUrl,
-        dir: `${siteFolder}/${image.skuFolder}`,
+        dir: `${prefix}${image.skuFolder}`,
         folder: image.skuFolder,
         position: image.position,
         sourceExt: sourceExtension(image.imageUrl),
@@ -167,11 +170,13 @@ function finalEntryPath(task, ext, settings, usedPaths) {
   return candidate;
 }
 
-export function streamMediaZip(job, res, positions = null, folderMode = 'sku', settings = NO_CONVERSION) {
+const isJpeg = (buffer) => buffer.length > 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+
+export function streamMediaZip(job, res, positions = null, folderMode = 'sku', settings = NO_CONVERSION, { flat = false } = {}) {
   activeExports.add(job.id);
   const releaseExportLock = () => activeExports.delete(job.id);
 
-  const siteFolder = deriveSiteFolder(job);
+  const prefix = flat ? '' : `${deriveSiteFolder(job)}/`;
   const archive = archiver('zip', { zlib: { level: 9 } });
   const failures = [];
   let cancelled = false;
@@ -206,7 +211,7 @@ export function streamMediaZip(job, res, positions = null, folderMode = 'sku', s
 
   archive.pipe(res);
 
-  const downloadTasks = planMediaTasks(job, positions, folderMode);
+  const downloadTasks = planMediaTasks(job, positions, folderMode, { flat });
   const usedPaths = new Set();
   const lanes = needsProcessing(settings) ? CONVERT_CONCURRENCY : IMAGE_CONCURRENCY;
 
@@ -216,7 +221,8 @@ export function streamMediaZip(job, res, positions = null, folderMode = 'sku', s
       try {
         const downloaded = await fetchImageBuffer(task.imageUrl);
         if (cancelled) return;
-        const { buffer, ext } = await convertImage(downloaded, settings);
+        // keepJpeg: a file that is already JPEG is stored untouched rather than re-compressed.
+        const { buffer, ext } = settings.keepJpeg && isJpeg(downloaded) ? { buffer: downloaded, ext: 'jpg' } : await convertImage(downloaded, settings);
         if (cancelled) return;
         archive.append(buffer, { name: finalEntryPath(task, ext ?? task.sourceExt, settings, usedPaths) });
       } catch (error) {
@@ -232,7 +238,7 @@ export function streamMediaZip(job, res, positions = null, folderMode = 'sku', s
         '',
         ...failures,
       ].join('\n');
-      archive.append(manifest, { name: `${siteFolder}/_failed-downloads.txt` });
+      archive.append(manifest, { name: `${prefix}_failed-downloads.txt` });
     }
 
     await archive.finalize();

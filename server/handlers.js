@@ -21,6 +21,9 @@ import { probeIsMagento, resolveOrigin as magentoResolveOrigin } from './engines
 import { parseKeywordInput, MAX_SEARCH_PAGES } from './engines/amazon.js';
 import { parseConversion } from './imageConvert.js';
 import { productsFromCsv, siteOf } from './mediaCsv.js';
+import {
+  applyArrangement, arrangementRows, orderToUrls, readArrangement, writeArrangement, deleteArrangement, deleteAllArrangements,
+} from './arrangement.js';
 import { createImportJob, MAX_IMPORTED_PRODUCTS } from './importJob.js';
 import { streamExtensionZip, requestOrigin } from './extensionZip.js';
 import {
@@ -229,11 +232,14 @@ export async function removeJob({ params }) {
   const result = await deleteJob(params.id);
   if (result === 'running') return fail(409, 'This job is still running. Cancel it first, then delete it.');
   if (result === 'missing') return fail(404, 'Job not found.');
+  await deleteArrangement(params.id);
   return json({ ok: true });
 }
 
 export async function removeAllJobs() {
-  return json(await deleteAllJobs());
+  const result = await deleteAllJobs();
+  await deleteAllArrangements();
+  return json(result);
 }
 
 /** Products the browser extension read straight from any website: stored as a finished job. */
@@ -472,6 +478,56 @@ export function convertMedia({ body, signal }) {
   const out = new PassThrough();
   streamMediaZip(prepared.job, out, prepared.positions, prepared.folderMode, prepared.conversion);
   const filename = `${prepared.stats.site}-media.zip`;
+  return streamResponse(out, { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${filename}"` }, signal);
+}
+
+// ---------- Arrange photos ----------
+
+/** The job, or the Response explaining why its photos cannot be arranged right now. */
+function arrangeableJob(id) {
+  const job = getJob(id);
+  if (!job) return { response: fail(404, 'Job not found.') };
+  if (isJobRunning(job)) return { response: fail(409, 'This job is still running. Open this page again when it has finished.') };
+  return { job };
+}
+
+export async function getArrangement({ params }) {
+  const { job, response } = arrangeableJob(params.id);
+  if (response) return response;
+  const saved = await readArrangement(job.id);
+  return json({ jobId: job.id, site: siteOf(job.inputUrl), savedAt: saved.savedAt, products: arrangementRows(job.products, saved.rows) });
+}
+
+/** Replaces the saved order. Only the rows that differ from the site are sent and stored. */
+export async function saveArrangement({ params, body }) {
+  const { job, response } = arrangeableJob(params.id);
+  if (response) return response;
+  const { rows, error } = orderToUrls(job.products, body?.order);
+  if (error) return fail(400, error);
+  return json({ ok: true, savedAt: await writeArrangement(job.id, rows) });
+}
+
+/**
+ * ZIP of the photos in the order shown on screen: <site>.zip with one folder per product (SKU or title),
+ * numbered 1.jpg, 2.jpg ... by position. The order comes with the request, so saving first is not required.
+ */
+export function downloadArrangement({ params, body, signal }) {
+  const { job, response } = arrangeableJob(params.id);
+  if (response) return response;
+  const { rows, error } = orderToUrls(job.products, body?.order ?? {});
+  if (error) return fail(400, error);
+  const folderMode = parseFolderMode(body?.folder);
+  if (folderMode === 'invalid') return fail(400, 'folder must be "sku" or "title".');
+  if (isMediaExportInProgress(job.id)) return fail(409, 'A download for this job is already running. Wait for it to finish.');
+
+  const asJpg = body?.format !== 'original';
+  const conversion = parseConversion(asJpg ? { format: 'jpg', quality: '92' } : {});
+  const arranged = { id: job.id, inputUrl: job.inputUrl, products: applyArrangement(job.products, rows) };
+  if (planMediaTasks(arranged, null, folderMode).length === 0) return fail(400, 'This job has no photos.');
+
+  const out = new PassThrough();
+  streamMediaZip(arranged, out, null, folderMode, asJpg ? { ...conversion, keepJpeg: true } : conversion, { flat: true });
+  const filename = `${siteOf(job.inputUrl)}.zip`;
   return streamResponse(out, { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${filename}"` }, signal);
 }
 

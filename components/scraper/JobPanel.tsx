@@ -87,6 +87,7 @@ export function JobPanel({ job, onFailuresToggle, onResumed }: Props) {
         <div className="export-group">
           <button type="button" className="btn btn--danger" hidden={!running} disabled={Boolean(job.cancelRequested)} onClick={cancel}>Cancel</button>
           <button type="button" className="btn btn--primary" hidden={!RESUMABLE_STATUSES.includes(job.status)} disabled={resuming} onClick={resume}>Resume</button>
+          <a className="btn btn--primary" hidden={!hasResults || running} href={`/arrange/${job.id}`} target="_blank" rel="noopener" title="Open the photo grid in a new tab: drag to reorder each product's photos, then download">Arrange photos ↗</a>
           <a className="btn btn--primary" hidden={!hasResults} href={`/api/jobs/${job.id}/export.csv`}>Export CSV</a>
           <a
             className="btn btn--ghost"

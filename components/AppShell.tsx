@@ -121,6 +121,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     window.setTimeout(() => setLeaving(false), 2000); // never leave the page blurred if navigation stalls
   };
 
+  // The photo arranger is a full-screen workspace opened in its own tab: no sidebar or header.
+  if (pathname.startsWith('/arrange/')) return <>{children}</>;
+
   return (
     <div className="app">
       <aside className="side" aria-label="Main">
