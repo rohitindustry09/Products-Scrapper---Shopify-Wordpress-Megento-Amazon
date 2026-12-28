@@ -88,6 +88,8 @@ Drag photos to reorder them within their row (arrow keys also work), preview wit
 and Save (Ctrl+S). Download ZIP gives `<site>.zip` with `SKU or title/1.jpg, 2.jpg ...` in the order on screen.
 The order is stored in `output/arrangements/`.
 
+**Find size photos** (on the Arrange page) marks photos that show measurements in green. Each photo is checked on the server for ruler lines, then for a printed size such as `14CM`; nothing is sent to an outside service. Results are remembered in `output/size-photos/`.
+
 **Media from CSV** (sidebar, or the extension's results page): pick a products CSV (the extension's or the
 dashboard's *Export CSV*, or a Shopify import file) and download every product's images as one ZIP, optionally converted
 (format, quality, size cap, resize, rename). There is no limit on products or images: the ZIP streams to disk through a
@@ -453,3 +455,5 @@ zero extra requests on re-run).
   related-product and sticky-bar thumbnails are excluded.
 - A product that fails to parse is recorded in `failures` and the run exits
   non-zero; the other products are still written.
+
+**If the server runs out of memory:** when memory runs high, `output/memory-warnings.log` records which requests, scrapes and downloads were active. Look there after a crash.

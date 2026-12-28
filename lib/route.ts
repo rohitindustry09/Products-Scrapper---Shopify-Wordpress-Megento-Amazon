@@ -9,7 +9,7 @@ export interface HandlerContext {
 }
 
 type HandlerName = {
-  [K in keyof Awaited<ReturnType<typeof handlers>>]: K extends 'initialise' ? never : K;
+  [K in keyof Awaited<ReturnType<typeof handlers>>]: K extends 'initialise' | 'trackRequest' ? never : K;
 }[keyof Awaited<ReturnType<typeof handlers>>];
 
 interface RouteOptions {
@@ -47,13 +47,19 @@ export function route(name: HandlerName, options: RouteOptions = {}) {
   return async (request: Request, context: RouteContext): Promise<Response> => {
     const module = await handlers();
     const handler = module[name] as unknown as (ctx: HandlerContext) => Response | Promise<Response>;
-    const body = options.body ? await readBody(request) : {};
-    return handler({
-      query: Object.fromEntries(new URL(request.url).searchParams),
-      body,
-      params: (await context.params) ?? {},
-      headers: request.headers,
-      signal: request.signal,
-    });
+    const address = new URL(request.url);
+    const done = module.trackRequest(`${request.method} ${address.pathname}`);
+    try {
+      const body = options.body ? await readBody(request) : {};
+      return await handler({
+        query: Object.fromEntries(address.searchParams),
+        body,
+        params: (await context.params) ?? {},
+        headers: request.headers,
+        signal: request.signal,
+      });
+    } finally {
+      done();
+    }
   };
 }

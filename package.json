@@ -10,20 +10,22 @@
     "shopify-export": "node src/shopify-export.js",
     "dashboard": "next dev -p 4173",
     "inventory-crawl": "node src/shopify-inventory-crawler/cli.js",
-    "test": "node --test tests/imageConvert.test.js tests/mediaCsv.test.js tests/arrange.test.js",
+    "test": "node --test tests/imageConvert.test.js tests/mediaCsv.test.js tests/arrange.test.js tests/sizePhotos.test.js tests/memoryWatch.test.js",
     "dev": "next dev -p 4173",
     "build": "next build",
     "legacy": "node server/app.js",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@tesseract.js-data/eng": "^1.0.0",
     "archiver": "^7.0.1",
     "cheerio": "^1.0.0",
     "express": "^4.19.2",
     "next": "^16.4.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.5",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.10",

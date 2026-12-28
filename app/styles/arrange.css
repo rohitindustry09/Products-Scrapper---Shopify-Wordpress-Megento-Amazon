@@ -24,14 +24,22 @@
 .arr-skeleton .skel { height: 170px; border-radius: 20px; }
 
 /* ---------- Rows (absolutely placed: only the ones near the screen exist) ---------- */
-.arr-list { position: relative; width: 100%; }
-.arr-list.is-dragging { cursor: grabbing; user-select: none; }
+/* Nothing in the grid is selectable, so a double click or a drag never highlights a photo. The SKU and name stay copyable. */
+.arr-list { position: relative; width: 100%; -webkit-user-select: none; user-select: none; }
+.arr-list .arr-id__sku, .arr-list .arr-id__name { -webkit-user-select: text; user-select: text; }
+.arr-list.is-dragging, .arr-list.is-dragging * { cursor: grabbing; -webkit-user-select: none; user-select: none; }
 .arr-row {
   position: absolute; left: 0; right: 0; top: 0; display: flex; gap: 12px; padding: 12px; overflow: hidden;
   border: 1px solid var(--border-soft); border-radius: 20px; background: var(--surface); contain: layout paint;
 }
-.arr-id { display: flex; flex: none; flex-direction: column; align-items: center; gap: 6px; width: 132px; text-align: center; }
+.arr-id { display: flex; flex: none; flex-direction: column; align-items: center; gap: 4px; width: 132px; text-align: center; }
 .arr-list.is-narrow .arr-id { width: 80px; }
+/* Rows are a fixed height, so a narrow screen drops the name to keep the link and Reset in view. */
+.arr-list.is-narrow .arr-id__name { display: none; }
+.arr-list.is-narrow .arr-id__num { min-width: 38px; height: 38px; font-size: 14px; }
+.arr-id__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+.arr-id__link { padding: 3px 12px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); font: 600 11.5px var(--font-body); text-decoration: none; }
+.arr-id__link:hover { background: var(--blue); color: #fff; }
 .arr-id__num { display: grid; place-items: center; min-width: 46px; height: 46px; padding: 0 8px; border-radius: 999px; background: var(--ink); color: var(--on-ink); font-size: 16px; font-weight: 800; }
 .arr-id__sku { max-width: 100%; font-size: 13px; font-weight: 700; overflow-wrap: anywhere; line-height: 1.25; }
 .arr-id__name { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 11.5px; line-height: 1.35; color: var(--text-faint); }
@@ -62,6 +70,15 @@
 
 .arr-ghost { position: fixed; left: 0; top: 0; z-index: 90; overflow: hidden; border: 2px solid var(--blue); border-radius: 14px; box-shadow: var(--shadow-pop); pointer-events: none; }
 .arr-ghost img { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+/* ---------- Size photos ---------- */
+/* One light green for everything about size photos, with dark text on it. */
+.arr { --size-green: #86efac; --size-ink: #064e2b; }
+.arr-size-btn { background: var(--size-green); color: var(--size-ink); border-color: transparent; }
+.arr-scan { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 12px; padding: 10px 16px; border-radius: 16px; background: color-mix(in srgb, var(--size-green) 18%, transparent); font-size: 13px; }
+.arr-scan progress { width: 180px; height: 8px; accent-color: var(--size-green); }
+.arr-tile.is-size, .arr-tile.is-size:hover { border-color: var(--size-green); } /* same 1px line as the blue one */
+.arr-tile__size { position: absolute; right: 6px; bottom: 6px; padding: 1px 9px; border-radius: 999px; background: var(--size-green); color: var(--size-ink); font-size: 11.5px; font-weight: 700; pointer-events: none; }
 
 /* ---------- Preview ---------- */
 .arr-light { position: fixed; inset: 0; z-index: 100; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); align-items: center; gap: 12px; padding: 16px; background: rgba(5, 7, 12, 0.88); animation: v3-fade var(--duration-base) var(--ease-out) both; }

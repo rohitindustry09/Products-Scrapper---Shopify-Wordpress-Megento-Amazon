@@ -6,6 +6,7 @@ import { commit, emptyHistory, moveItem, redo, sameOrders, siteOrder, undo, type
 import { ArrangeGrid, type NumberedProduct } from './ArrangeGrid';
 import type { ArrangeProduct } from './ArrangeRow';
 import { Lightbox } from './Lightbox';
+import { useSizeScan } from './useSizeScan';
 
 const FRAME_NAME = 'arrange-download-frame';
 
@@ -27,6 +28,7 @@ export function ArrangePage({ jobId }: { jobId: string }) {
   const [format, setFormat] = useState<'jpg' | 'original'>('jpg');
   const [preview, setPreview] = useState<{ key: string; slot: number } | null>(null);
   const payload = useRef<HTMLInputElement>(null);
+  const { sizes, scan, start: startScan, stop: stopScan } = useSizeScan(jobId);
   const search = useDeferredValue(query.trim().toLowerCase());
 
   useEffect(() => {
@@ -51,6 +53,11 @@ export function ArrangePage({ jobId }: { jobId: string }) {
     [numbered, search],
   );
   const imageCount = useMemo(() => numbered.reduce((sum, r) => sum + r.product.images.length, 0), [numbered]);
+
+  const sizeSummary = useMemo(() => {
+    const lists = Object.values(sizes);
+    return { checked: lists.length, photos: lists.reduce((sum, list) => sum + list.length, 0), without: lists.filter((list) => list.length === 0).length };
+  }, [sizes]);
 
   const orders = history.orders;
   const dirty = !sameOrders(orders, saved);
@@ -155,6 +162,9 @@ export function ArrangePage({ jobId }: { jobId: string }) {
         </div>
         <input className="arr-search" type="search" placeholder="Find SKU or title" aria-label="Find a product by SKU or title" value={query} onChange={(event) => setQuery(event.target.value)} />
         <div className="arr-bar__actions">
+          {scan.running
+            ? <button type="button" className="btn btn--small arr-size-btn" onClick={stopScan}>Stop checking</button>
+            : <button type="button" className="btn btn--small arr-size-btn" disabled={numbered.length === 0} onClick={() => void startScan(numbered.map((r) => r.product.key))} title="Mark photos that show measurements in green">Find size photos</button>}
           <button type="button" className="btn btn--ghost btn--small" disabled={history.past.length === 0} onClick={() => setHistory(undo)} title="Undo (Ctrl+Z)">↶ Undo</button>
           <button type="button" className="btn btn--ghost btn--small" disabled={history.future.length === 0} onClick={() => setHistory(redo)} title="Redo (Ctrl+Y)">↷ Redo</button>
           <button type="button" className="btn btn--ghost btn--small" disabled={changedCount === 0} onClick={resetAll}>Reset all</button>
@@ -182,9 +192,21 @@ export function ArrangePage({ jobId }: { jobId: string }) {
       <main className="arr-main">
         {notice && <p className="arr-notice" role="status">{notice}<button type="button" aria-label="Dismiss" onClick={() => setNotice('')}>✕</button></p>}
         {error && <p className="probe-result fail">{error}</p>}
+        {(scan.running || sizeSummary.checked > 0 || scan.error) && (
+          <div className="arr-scan" role="status">
+            {scan.running && <progress max={scan.total} value={scan.checked} aria-label="Products checked" />}
+            <span>
+              {scan.running && `Checking ${scan.checked.toLocaleString()} of ${scan.total.toLocaleString()} products · `}
+              <b>{sizeSummary.photos.toLocaleString()} size photos</b> marked in green
+              {sizeSummary.without > 0 && ` · ${sizeSummary.without.toLocaleString()} products have none`}
+              {scan.failed > 0 && ` · ${scan.failed.toLocaleString()} photos couldn't be fetched (click again to retry)`}
+              {scan.error && ` · Stopped: ${scan.error}`}
+            </span>
+          </div>
+        )}
         {!data && !error && <div className="arr-skeleton" role="status" aria-label="Loading photos">{[0, 1, 2].map((n) => <span key={n} className="skel" />)}</div>}
         {data && rows.length === 0 && <p className="arr-empty">{search ? 'No product matches that search.' : 'This job has no photos.'}</p>}
-        {data && <ArrangeGrid rows={rows} orders={orders} onMove={move} onReset={reset} onPreview={(key, slot) => setPreview({ key, slot })} />}
+        {data && <ArrangeGrid rows={rows} orders={orders} sizes={sizes} onMove={move} onReset={reset} onPreview={(key, slot) => setPreview({ key, slot })} />}
       </main>
 
       {preview && previewProduct && (

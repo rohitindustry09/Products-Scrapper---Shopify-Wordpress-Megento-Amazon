@@ -38,6 +38,7 @@ interface Press {
 type Props = {
   rows: NumberedProduct[];
   orders: Orders;
+  sizes: Record<string, number[]>;
   onMove: (key: string, from: number, to: number) => void;
   onReset: (key: string) => void;
   onPreview: (key: string, slot: number) => void;
@@ -47,7 +48,7 @@ type Props = {
  * The virtualised list of product rows. Row heights are computed (not measured), so only rows near the screen exist
  * in the page however many products there are. Dragging is pointer based and can never leave its own row.
  */
-export function ArrangeGrid({ rows, orders, onMove, onReset, onPreview }: Props) {
+export function ArrangeGrid({ rows, orders, sizes, onMove, onReset, onPreview }: Props) {
   const list = useRef<HTMLDivElement>(null);
   const ghost = useRef<HTMLDivElement>(null);
   const press = useRef<Press | null>(null);
@@ -131,7 +132,8 @@ export function ArrangeGrid({ rows, orders, onMove, onReset, onPreview }: Props)
     const current = press.current;
     if (!current) return;
     window.clearTimeout(current.timer);
-    dragRef.current = { key: current.key, index: current.index, from: current.slot, to: current.slot, src: current.src };
+    window.getSelection()?.removeAllRanges(); // text highlighted elsewhere must not ride along with the drag
+    dragRef.current ={ key: current.key, index: current.index, from: current.slot, to: current.slot, src: current.src };
     setDrag(dragRef.current);
     try {
       list.current?.setPointerCapture(current.pointerId);
@@ -248,6 +250,8 @@ export function ArrangeGrid({ rows, orders, onMove, onReset, onPreview }: Props)
         onPointerCancel={endPress}
         onClick={onClick}
         onKeyDown={onKeyDown}
+        // The browser's own drag would move a see-through copy instead of the tile.
+        onDragStart={(event) => event.preventDefault()}
         onContextMenu={(event) => { if (press.current) event.preventDefault(); }}
       >
         {width > 0 && indexes.map((index) => {
@@ -264,6 +268,7 @@ export function ArrangeGrid({ rows, orders, onMove, onReset, onPreview }: Props)
               cell={cell}
               tile={tile}
               order={orders[product.key]}
+              sizes={sizes[product.key]}
               dragFrom={active ? drag.from : null}
               dragTo={active ? drag.to : null}
             />

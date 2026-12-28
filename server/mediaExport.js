@@ -46,7 +46,7 @@ function sourceExtension(imageUrl) {
   return 'jpg';
 }
 
-async function fetchImageBuffer(url) {
+export async function fetchImageBuffer(url) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), IMAGE_FETCH_TIMEOUT_MS);
   try {
@@ -59,7 +59,7 @@ async function fetchImageBuffer(url) {
 }
 
 /** Runs `worker` over `items` with bounded concurrency, ignoring order of completion. */
-async function runWithConcurrency(items, limit, worker) {
+export async function runWithConcurrency(items, limit, worker) {
   let cursor = 0;
   const lanes = Array.from({ length: Math.min(limit, items.length) }, async () => {
     while (cursor < items.length) {

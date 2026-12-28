@@ -24,6 +24,8 @@ import { productsFromCsv, siteOf } from './mediaCsv.js';
 import {
   applyArrangement, arrangementRows, orderToUrls, readArrangement, writeArrangement, deleteArrangement, deleteAllArrangements,
 } from './arrangement.js';
+import { scanProducts, productsForScan, deleteSizeScan, deleteAllSizeScans } from './sizeScan.js';
+import { startMemoryWatch } from './memoryWatch.js';
 import { createImportJob, MAX_IMPORTED_PRODUCTS } from './importJob.js';
 import { streamExtensionZip, requestOrigin } from './extensionZip.js';
 import {
@@ -42,7 +44,19 @@ const json = (body, status = 200, headers = {}) => Response.json(body, { status,
 const fail = (status, error) => json({ error }, status);
 
 /** Loads saved jobs from disk and installs the process-level safety nets. Called once, by lib/runtime.ts. */
+let memoryWatch = null;
+
+/** Work that carries on after its request was answered. */
+const backgroundWork = () => listJobs().flatMap((job) => [
+  ...(isJobRunning(job) ? [`scrape ${job.status}: ${job.inputUrl} (${job.scrapedCount} products)`] : []),
+  ...(isMediaExportInProgress(job.id) ? [`ZIP download for ${job.inputUrl}`] : []),
+]);
+
+/** Called for every API request, so a memory warning can say what was being asked. */
+export const trackRequest = (label) => memoryWatch?.track(label) ?? (() => {});
+
 export async function initialise() {
+  memoryWatch ??= startMemoryWatch(backgroundWork);
   // A bug in one request (e.g. a stream error from an aborted download) must never take the whole
   // dashboard down for every other in-progress job.
   process.on('uncaughtException', (err) => console.error('Uncaught exception (server kept running):', err));
@@ -233,12 +247,14 @@ export async function removeJob({ params }) {
   if (result === 'running') return fail(409, 'This job is still running. Cancel it first, then delete it.');
   if (result === 'missing') return fail(404, 'Job not found.');
   await deleteArrangement(params.id);
+  await deleteSizeScan(params.id);
   return json({ ok: true });
 }
 
 export async function removeAllJobs() {
   const result = await deleteAllJobs();
   await deleteAllArrangements();
+  await deleteAllSizeScans();
   return json(result);
 }
 
@@ -496,6 +512,19 @@ export async function getArrangement({ params }) {
   if (response) return response;
   const saved = await readArrangement(job.id);
   return json({ jobId: job.id, site: siteOf(job.inputUrl), savedAt: saved.savedAt, products: arrangementRows(job.products, saved.rows) });
+}
+
+const MAX_SCAN_PRODUCTS = 25;
+
+/** Which of these products' photos have measurement lines. The page asks in small batches so it can show progress. */
+export async function findSizePhotos({ params, body }) {
+  const { job, response } = arrangeableJob(params.id);
+  if (response) return response;
+  const keys = body?.keys;
+  if (!Array.isArray(keys) || keys.length === 0 || keys.length > MAX_SCAN_PRODUCTS || !keys.every((key) => typeof key === 'string')) {
+    return fail(400, `keys must list 1 to ${MAX_SCAN_PRODUCTS} products.`);
+  }
+  return json(await scanProducts(job.id, productsForScan(arrangementRows(job.products, {}), keys)));
 }
 
 /** Replaces the saved order. Only the rows that differ from the site are sent and stored. */
