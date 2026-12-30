@@ -32,10 +32,10 @@ export async function probeShopifyStore(origin) {
  * FULL product data, so `pick` decides what to keep: handles only for a full scrape, whole products
  * for Quick mode, which then needs no per-product requests at all.
  */
-async function collectFromEndpoint(buildPageUrl, onProgress, pick = (product) => product) {
+async function collectFromEndpoint(buildPageUrl, onProgress, pick = (product) => product, onRetry) {
   const items = [];
   for (let page = 1; ; page += 1) {
-    const data = await fetchJson(buildPageUrl(page));
+    const data = await fetchJson(buildPageUrl(page), { onRetry });
     const products = data.products ?? [];
     if (products.length === 0) break;
 
@@ -51,18 +51,18 @@ const storePageUrl = (origin) => (page) => `${origin}/products.json?limit=${PAGE
 const collectionPageUrl = (origin, handle) => (page) => `${origin}/collections/${handle}/products.json?limit=${PAGE_LIMIT}&page=${page}`;
 
 /** Every product handle in the whole store. */
-export const listStoreProductHandles = (origin, onProgress) =>
-  collectFromEndpoint(storePageUrl(origin), onProgress, (p) => p.handle);
+export const listStoreProductHandles = (origin, onProgress, onRetry) =>
+  collectFromEndpoint(storePageUrl(origin), onProgress, (p) => p.handle, onRetry);
 
 /** Every product handle in one collection (e.g. a category/collection page URL). */
-export const listCollectionProductHandles = (origin, collectionHandle, onProgress) =>
-  collectFromEndpoint(collectionPageUrl(origin, collectionHandle), onProgress, (p) => p.handle);
+export const listCollectionProductHandles = (origin, collectionHandle, onProgress, onRetry) =>
+  collectFromEndpoint(collectionPageUrl(origin, collectionHandle), onProgress, (p) => p.handle, onRetry);
 
 /** Quick mode: whole products straight from the listing pages. */
-export const listStoreProducts = (origin, onProgress) =>
-  collectFromEndpoint(storePageUrl(origin), onProgress);
-export const listCollectionProducts = (origin, collectionHandle, onProgress) =>
-  collectFromEndpoint(collectionPageUrl(origin, collectionHandle), onProgress);
+export const listStoreProducts = (origin, onProgress, onRetry) =>
+  collectFromEndpoint(storePageUrl(origin), onProgress, undefined, onRetry);
+export const listCollectionProducts = (origin, collectionHandle, onProgress, onRetry) =>
+  collectFromEndpoint(collectionPageUrl(origin, collectionHandle), onProgress, undefined, onRetry);
 
 const money = (value) => {
   const num = Number.parseFloat(value);

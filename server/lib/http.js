@@ -62,7 +62,7 @@ const retryDelayFor = (response, attempt) => {
  * surfacing the right error. Every "not found" case across the app paid
  * that tax; this fixes it at the one shared root, not per-caller.
  */
-async function fetchWithRetry(url, { accept, insecure } = {}) {
+async function fetchWithRetry(url, { accept, insecure, onRetry } = {}) {
   let lastError = null;
   let lastResponse = null;
   const dispatcher = insecure ? await getInsecureDispatcher() : undefined;
@@ -103,10 +103,15 @@ async function fetchWithRetry(url, { accept, insecure } = {}) {
     if (attempt < MAX_RETRIES) {
       const delay = retryDelayFor(lastResponse, attempt);
       if (lastResponse?.status === 429) startHostCooldown(url, delay);
+      onRetry?.({ status: lastResponse?.status ?? null, delay, attempt: attempt + 1, attempts: MAX_RETRIES });
       await sleep(delay);
     }
   }
 
+  if (lastResponse?.status === 429) {
+    throw new Error(`${hostOf(url)} is refusing requests from this server (HTTP 429 Too Many Requests). `
+      + 'It limits requests by network address: wait a while and try again, or run the dashboard on your own computer.');
+  }
   throw new Error(`Failed to fetch ${url}: ${lastError?.message}`);
 }
 
@@ -115,8 +120,8 @@ export async function fetchHtml(url, { insecure } = {}) {
   return response.text();
 }
 
-export async function fetchJson(url, { insecure } = {}) {
-  const response = await fetchWithRetry(url, { accept: 'application/json', insecure });
+export async function fetchJson(url, { insecure, onRetry } = {}) {
+  const response = await fetchWithRetry(url, { accept: 'application/json', insecure, onRetry });
   return response.json();
 }
 

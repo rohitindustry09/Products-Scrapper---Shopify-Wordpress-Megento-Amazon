@@ -96,6 +96,13 @@ async function discoverShopifyBySkus(job) {
   return { origin, handles: raw.map((p) => p.handle), raw };
 }
 
+/** Says on the job card why nothing is moving while a store makes us wait. */
+const showWait = (job) => ({ status, delay, attempt, attempts }) => {
+  const why = status === 429 ? 'The store is limiting requests from this server (429)'
+    : status ? `The store answered with an error (${status})` : 'The store is not responding';
+  job.statusMessage = `${why}. Trying again in ${Math.ceil(delay / 1000)}s (attempt ${attempt} of ${attempts})\u2026`;
+};
+
 async function discoverShopifyTargets(job) {
   if (job.skus?.length) return discoverShopifyBySkus(job);
   const origin = shopify.resolveStoreOrigin(job.inputUrl);
@@ -103,7 +110,7 @@ async function discoverShopifyTargets(job) {
   if (job.mode === 'store') {
     const handles = await shopify.listStoreProductHandles(origin, (n) => {
       job.totalDiscovered = n;
-    });
+    }, showWait(job));
     return { origin, handles };
   }
 
@@ -113,7 +120,7 @@ async function discoverShopifyTargets(job) {
   }
   const handles = await shopify.listCollectionProductHandles(origin, collectionHandle, (n) => {
     job.totalDiscovered = n;
-  });
+  }, showWait(job));
   return { origin, handles };
 }
 
@@ -122,19 +129,23 @@ async function runShopifyQuick(job) {
   job.status = 'discovering';
   job.statusMessage = 'Quick mode \u2014 reading product listings\u2026';
   const origin = shopify.resolveStoreOrigin(job.inputUrl);
-  const onProgress = (n) => { job.totalDiscovered = n; };
+  const reading = job.statusMessage;
+  const onProgress = (n) => {
+    job.totalDiscovered = n;
+    job.statusMessage = reading; // moving again: drop any waiting note
+  };
 
   let raw;
   if (job.skus?.length) {
     raw = (await discoverShopifyBySkus(job)).raw;
   } else if (job.mode === 'store') {
-    raw = await shopify.listStoreProducts(origin, onProgress);
+    raw = await shopify.listStoreProducts(origin, onProgress, showWait(job));
   } else {
     const collectionHandle = shopify.parseCollectionHandle(job.inputUrl);
     if (!collectionHandle) {
       throw new Error('That URL doesn\'t look like a Shopify collection page (expected .../collections/<name>).');
     }
-    raw = await shopify.listCollectionProducts(origin, collectionHandle, onProgress);
+    raw = await shopify.listCollectionProducts(origin, collectionHandle, onProgress, showWait(job));
   }
   if (raw.length === 0) throw new Error(job.skus?.length ? NO_SKU_MATCH : 'No products found at that URL.');
 
