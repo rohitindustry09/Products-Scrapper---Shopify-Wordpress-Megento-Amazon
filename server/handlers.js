@@ -603,7 +603,12 @@ export function downloadArrangement({ params, body, signal }) {
 export function extensionZip({ headers, signal }) {
   const out = new PassThrough();
   streamExtensionZip(requestOrigin(headers), out).catch((error) => out.destroy(error));
-  return streamResponse(out, { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="store-scraper-extension.zip"' }, signal);
+  return streamResponse(out, {
+    'Content-Type': 'application/zip',
+    'Content-Disposition': 'attachment; filename="store-scraper-extension.zip"',
+    // A CDN in front of the site would otherwise keep serving the previous version after a deploy.
+    'Cache-Control': 'no-store',
+  }, signal);
 }
 
 /** Lets the UI sanity-check a URL before committing to a full scrape run. */
