@@ -6,6 +6,8 @@ const TIMEOUT_MS = 30_000;
 const MAX_RETRIES = 6; // Shopify/WooCommerce both rate-limit bursty scraping; give 429s room to clear.
 const RETRY_BASE_DELAY_MS = 800;
 const MAX_RETRY_DELAY_MS = 20_000;
+// A job that shows its wait on screen can afford to wait as long as the store asks (Shopify often says 60s).
+const MAX_ASKED_DELAY_MS = 120_000;
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -43,9 +45,9 @@ export async function getInsecureDispatcher() {
 }
 
 /** Prefers the server's own Retry-After (seconds) over our own backoff guess. */
-const retryDelayFor = (response, attempt) => {
+export const retryDelayFor = (response, attempt, canWaitLong = false) => {
   const retryAfter = Number(response?.headers?.get?.('retry-after'));
-  if (Number.isFinite(retryAfter) && retryAfter > 0) return Math.min(retryAfter * 1000, MAX_RETRY_DELAY_MS);
+  if (Number.isFinite(retryAfter) && retryAfter > 0) return Math.min(retryAfter * 1000, canWaitLong ? MAX_ASKED_DELAY_MS : MAX_RETRY_DELAY_MS);
   return Math.min(RETRY_BASE_DELAY_MS * 2 ** (attempt - 1), MAX_RETRY_DELAY_MS);
 };
 
@@ -101,7 +103,7 @@ async function fetchWithRetry(url, { accept, insecure, onRetry } = {}) {
     }
 
     if (attempt < MAX_RETRIES) {
-      const delay = retryDelayFor(lastResponse, attempt);
+      const delay = retryDelayFor(lastResponse, attempt, Boolean(onRetry));
       if (lastResponse?.status === 429) startHostCooldown(url, delay);
       onRetry?.({ status: lastResponse?.status ?? null, delay, attempt: attempt + 1, attempts: MAX_RETRIES });
       await sleep(delay);
