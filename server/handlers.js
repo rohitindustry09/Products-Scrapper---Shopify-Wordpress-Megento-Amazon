@@ -28,6 +28,7 @@ import { scanProducts, productsForScan, deleteSizeScan, deleteAllSizeScans } fro
 import { saveUpload, readUpload, uploadType, deleteUploads, deleteAllUploads } from './uploads.js';
 import { startMemoryWatch } from './memoryWatch.js';
 import { createImportJob, MAX_IMPORTED_PRODUCTS } from './importJob.js';
+import { createShopifyImportJob, MAX_STORE_PRODUCTS } from './shopifyImport.js';
 import { streamExtensionZip, requestOrigin } from './extensionZip.js';
 import {
   createInventoryJob, startInventoryJob, getInventoryJob, listInventoryJobs, paginateInventory, cancelInventoryJob,
@@ -274,6 +275,23 @@ export async function importProducts({ body }) {
     return fail(400, 'A valid page address (http or https) is required.');
   }
   if (job.products.length === 0) return fail(400, 'None of the products had a usable title.');
+  await persistJob(job);
+  return json({ jobId: job.id, count: job.products.length }, 201);
+}
+
+/** A whole Shopify store read by the extension. */
+export async function importShopifyStore({ body }) {
+  const { url, products } = body ?? {};
+  if (!Array.isArray(products) || products.length === 0) return fail(400, 'No products were sent.');
+  if (products.length > MAX_STORE_PRODUCTS) return fail(400, `Too many products in one go (limit ${MAX_STORE_PRODUCTS}).`);
+
+  let job;
+  try {
+    job = createShopifyImportJob({ pageUrl: url, products });
+  } catch {
+    return fail(400, 'A valid store address (http or https) is required.');
+  }
+  if (job.products.length === 0) return fail(400, 'None of the entries were products.');
   await persistJob(job);
   return json({ jobId: job.id, count: job.products.length }, 201);
 }

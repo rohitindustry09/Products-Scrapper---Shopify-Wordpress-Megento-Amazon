@@ -92,3 +92,9 @@ export async function importProducts({ url, products, unreadable }) {
   const settings = await getSettings();
   return call(settings.serverUrl, '/import', { method: 'POST', body: JSON.stringify({ url, products, unreadable }) });
 }
+
+/** Hands a whole Shopify store's product list (read by store-import.js) to the dashboard. */
+export async function importStore({ url, products }) {
+  const settings = await getSettings();
+  return call(settings.serverUrl, '/import/shopify', { method: 'POST', body: JSON.stringify({ url, products }) });
+}

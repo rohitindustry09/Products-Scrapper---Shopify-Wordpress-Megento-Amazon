@@ -83,6 +83,8 @@ npm run build && npm start   # production build
 
 Opens at `http://localhost:4173` (the browser extension is pointed at that port).
 
+**Whole Shopify store through your browser:** if a store answers the server with `429`, open the store in your browser, click the extension and choose **Scrape the entire store**. It reads the store's public product list from your tab and sends it to the dashboard as a finished job (up to 20,000 products).
+
 **Arrange photos** (button on a finished job, opens in a new tab): one row per product with its number and SKU.
 Drag photos to reorder them within their row (arrow keys also work), preview with the eye button, undo / redo,
 and Save (Ctrl+S). Download ZIP gives `<site>.zip` with `SKU or title/1.jpg, 2.jpg ...` in the order on screen.

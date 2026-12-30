@@ -142,7 +142,21 @@ $('btn-select').addEventListener('click', async () => {
   }
 });
 
+async function importWholeStore() {
+  try {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['store-import.js'] });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => { window.__ssStore.run(); } });
+    window.close();
+  } catch (error) {
+    say(`Couldn't start on this page: ${error.message}`, 'bad');
+  }
+}
+
 $('btn-store').addEventListener('click', () => {
+  if (platformNow() === 'shopify') {
+    if (confirm(`Send the ENTIRE store (${info.origin}) to your dashboard? Keep this tab open until it finishes.`)) importWholeStore();
+    return;
+  }
   if (!confirm(`Scrape the ENTIRE ${LABELS[platformNow()]} (${info.origin})? Large stores can take many minutes.`)) return;
   runKnown({ platform: platformNow(), mode: 'store', url: info.origin });
 });

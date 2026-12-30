@@ -1,3 +1,5 @@
+import { importStore, getSettings, dashboardUrl } from './api.js';
+
 const MAX_RUNS = 30;
 
 /** Saves one finished scrape in the extension's own storage and returns its id. */
@@ -15,6 +17,12 @@ async function saveRun({ url, products, unreadable }) {
 }
 
 const HANDLERS = {
+  async 'import-store'(message) {
+    const { jobId, count } = await importStore(message);
+    const { serverUrl } = await getSettings();
+    await chrome.tabs.create({ url: dashboardUrl(serverUrl, jobId) });
+    return { jobId, count };
+  },
   async 'save-run'(message) {
     const runId = await saveRun(message);
     await chrome.tabs.create({ url: chrome.runtime.getURL(`results.html?run=${runId}`) });
