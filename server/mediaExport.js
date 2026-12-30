@@ -1,4 +1,6 @@
 import archiver from 'archiver';
+import { readFile } from 'node:fs/promises';
+import { uploadPath } from './uploads.js';
 import { convertImage, needsProcessing, applyRenamePattern, NO_CONVERSION } from './imageConvert.js';
 
 const IMAGE_CONCURRENCY = 24;
@@ -38,7 +40,7 @@ const EXTENSION_FROM_URL = /\.(jpe?g|png|gif|webp|avif|bmp|svg)(?:$|\?)/i;
 /** The image's own extension from its URL (no dot), falling back to "jpg". */
 function sourceExtension(imageUrl) {
   try {
-    const match = new URL(imageUrl).pathname.match(EXTENSION_FROM_URL);
+    const match = new URL(imageUrl, 'http://local').pathname.match(EXTENSION_FROM_URL);
     if (match) return match[1].toLowerCase();
   } catch {
     // keep jpg
@@ -47,6 +49,8 @@ function sourceExtension(imageUrl) {
 }
 
 export async function fetchImageBuffer(url) {
+  const local = uploadPath(url); // a photo the user added: read it from disk
+  if (local) return readFile(local);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), IMAGE_FETCH_TIMEOUT_MS);
   try {

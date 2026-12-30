@@ -7,14 +7,9 @@ import { ArrangeGrid, type NumberedProduct } from './ArrangeGrid';
 import type { ArrangeProduct } from './ArrangeRow';
 import { Lightbox } from './Lightbox';
 import { useSizeScan } from './useSizeScan';
+import { useAddPhotos, type Arrangement } from './useAddPhotos';
 
 const FRAME_NAME = 'arrange-download-frame';
-
-interface Arrangement {
-  site: string;
-  savedAt: string | null;
-  products: ArrangeProduct[];
-}
 
 export function ArrangePage({ jobId }: { jobId: string }) {
   const [data, setData] = useState<Arrangement | null>(null);
@@ -52,42 +47,71 @@ export function ArrangePage({ jobId }: { jobId: string }) {
     () => (search ? numbered.filter((r) => `${r.product.sku} ${r.product.name}`.toLowerCase().includes(search)) : numbered),
     [numbered, search],
   );
-  const imageCount = useMemo(() => numbered.reduce((sum, r) => sum + r.product.images.length, 0), [numbered]);
-
   const sizeSummary = useMemo(() => {
     const lists = Object.values(sizes);
     return { checked: lists.length, photos: lists.reduce((sum, list) => sum + list.length, 0), without: lists.filter((list) => list.length === 0).length };
   }, [sizes]);
 
   const orders = history.orders;
+  const imageCount = useMemo(() => numbered.reduce((sum, r) => sum + (orders[r.product.key]?.length ?? r.product.siteCount), 0), [numbered, orders]);
   const dirty = !sameOrders(orders, saved);
   const changedCount = Object.keys(orders).length;
 
   const move = useCallback((key: string, from: number, to: number) => {
     setNotice('');
     setHistory((current) => {
-      const before = current.orders[key] ?? siteOrder(byKey.get(key)?.images.length ?? 0);
-      return commit(current, [{ key, before, after: moveItem(before, from, to) }]);
+      const site = byKey.get(key)?.siteCount ?? 0;
+      const before = current.orders[key] ?? siteOrder(site);
+      return commit(current, [{ key, site, before, after: moveItem(before, from, to) }]);
     });
   }, [byKey]);
 
   const reset = useCallback((key: string) => {
+    const site = byKey.get(key)?.siteCount ?? 0;
     setHistory((current) => {
       const before = current.orders[key];
-      return before ? commit(current, [{ key, before, after: siteOrder(before.length) }]) : current;
+      return before ? commit(current, [{ key, site, before, after: siteOrder(site) }]) : current;
     });
-  }, []);
+  }, [byKey]);
 
   const resetAll = () => {
-    if (!confirm(`Put the photos of all ${changedCount} rearranged product(s) back in the site's order? You can undo this.`)) return;
-    setHistory((current) => commit(current, Object.entries(current.orders).map(([key, before]) => ({ key, before, after: siteOrder(before.length) }))));
+    if (!confirm(`Put the photos of all ${changedCount} changed product(s) back to the site's? Added photos are taken off and deleted ones return. You can undo this.`)) return;
+    setHistory((current) => commit(current, Object.entries(current.orders).map(([key, before]) => {
+      const site = byKey.get(key)?.siteCount ?? 0;
+      return { key, site, before, after: siteOrder(site) };
+    })));
   };
+
+  const remove = useCallback((key: string, slot: number) => {
+    const product = byKey.get(key);
+    if (!product) return;
+    if (!confirm(`Delete photo ${slot + 1} of ${product.sku || product.name}? It is left out of the ZIP and the numbers close up. You can undo this.`)) return;
+    setNotice('');
+    setHistory((current) => {
+      const before = current.orders[key] ?? siteOrder(product.siteCount);
+      return commit(current, [{ key, site: product.siteCount, before, after: before.filter((_, at) => at !== slot) }]);
+    });
+  }, [byKey]);
+
+  const { adding, addPhotos } = useAddPhotos({ jobId, data, setData, setHistory, setNotice });
+  const picker = useRef<HTMLInputElement>(null);
+  const pickerKey = useRef('');
+  const pickPhotos = useCallback((key: string) => {
+    pickerKey.current = key;
+    picker.current?.click();
+  }, []);
+
+  /** The server is told which site photos by number and which added photos by address. */
+  const wireOrder = useCallback((current: Orders) => Object.fromEntries(Object.entries(current).map(([key, order]) => {
+    const product = byKey.get(key);
+    return [key, order.map((index) => (product && index >= product.siteCount ? product.images[index] : index))];
+  })), [byKey]);
 
   const save = useCallback(async () => {
     const snapshot = history.orders;
     setSaving(true);
     try {
-      await api(`/jobs/${jobId}/arrangement`, { method: 'PUT', body: JSON.stringify({ order: snapshot }) });
+      await api(`/jobs/${jobId}/arrangement`, { method: 'PUT', body: JSON.stringify({ order: wireOrder(snapshot) }) });
       setSaved(snapshot);
       setNotice('');
     } catch (failure) {
@@ -95,7 +119,7 @@ export function ArrangePage({ jobId }: { jobId: string }) {
     } finally {
       setSaving(false);
     }
-  }, [history.orders, jobId]);
+  }, [history.orders, jobId, wireOrder]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -130,7 +154,7 @@ export function ArrangePage({ jobId }: { jobId: string }) {
       event.preventDefault();
       return;
     }
-    payload.current.value = JSON.stringify({ order: orders, folder, format });
+    payload.current.value = JSON.stringify({ order: wireOrder(orders), folder, format });
     setNotice(`Download started: your browser is saving ${data?.site}.zip. ${imageCount.toLocaleString()} photos are fetched first, so a big list takes a while.`);
   };
 
@@ -147,7 +171,7 @@ export function ArrangePage({ jobId }: { jobId: string }) {
 
   const previewProduct = preview ? byKey.get(preview.key) : undefined;
   const previewImages = preview && previewProduct
-    ? (orders[preview.key] ?? siteOrder(previewProduct.images.length)).map((i) => previewProduct.images[i])
+    ? (orders[preview.key] ?? siteOrder(previewProduct.siteCount)).map((i) => previewProduct.images[i])
     : [];
 
   return (
@@ -187,6 +211,18 @@ export function ArrangePage({ jobId }: { jobId: string }) {
           <button type="submit" className="btn btn--primary btn--small" disabled={imageCount === 0}>Download ZIP</button>
         </form>
       </header>
+      <input
+        ref={picker}
+        type="file"
+        accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+        multiple
+        hidden
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? []);
+          event.target.value = ''; // so the same file can be chosen again
+          if (files.length > 0) void addPhotos(pickerKey.current, files);
+        }}
+      />
       <iframe name={FRAME_NAME} title="Photo download" hidden onLoad={(event) => onFrameLoad(event.currentTarget)} />
 
       <main className="arr-main">
@@ -206,10 +242,10 @@ export function ArrangePage({ jobId }: { jobId: string }) {
         )}
         {!data && !error && <div className="arr-skeleton" role="status" aria-label="Loading photos">{[0, 1, 2].map((n) => <span key={n} className="skel" />)}</div>}
         {data && rows.length === 0 && <p className="arr-empty">{search ? 'No product matches that search.' : 'This job has no photos.'}</p>}
-        {data && <ArrangeGrid rows={rows} orders={orders} sizes={sizes} onMove={move} onReset={reset} onPreview={(key, slot) => setPreview({ key, slot })} />}
+        {data && <ArrangeGrid rows={rows} orders={orders} sizes={sizes} adding={adding} onAdd={pickPhotos} onRemove={remove} onMove={move} onReset={reset} onPreview={(key, slot) => setPreview({ key, slot })} />}
       </main>
 
-      {preview && previewProduct && (
+      {preview && previewProduct && preview.slot < previewImages.length && (
         <Lightbox
           title={previewProduct.sku || previewProduct.name}
           images={previewImages}

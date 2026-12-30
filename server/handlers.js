@@ -25,6 +25,7 @@ import {
   applyArrangement, arrangementRows, orderToUrls, readArrangement, writeArrangement, deleteArrangement, deleteAllArrangements,
 } from './arrangement.js';
 import { scanProducts, productsForScan, deleteSizeScan, deleteAllSizeScans } from './sizeScan.js';
+import { saveUpload, readUpload, uploadType, deleteUploads, deleteAllUploads } from './uploads.js';
 import { startMemoryWatch } from './memoryWatch.js';
 import { createImportJob, MAX_IMPORTED_PRODUCTS } from './importJob.js';
 import { streamExtensionZip, requestOrigin } from './extensionZip.js';
@@ -248,6 +249,7 @@ export async function removeJob({ params }) {
   if (result === 'missing') return fail(404, 'Job not found.');
   await deleteArrangement(params.id);
   await deleteSizeScan(params.id);
+  await deleteUploads(params.id);
   return json({ ok: true });
 }
 
@@ -255,6 +257,7 @@ export async function removeAllJobs() {
   const result = await deleteAllJobs();
   await deleteAllArrangements();
   await deleteAllSizeScans();
+  await deleteAllUploads();
   return json(result);
 }
 
@@ -511,7 +514,7 @@ export async function getArrangement({ params }) {
   const { job, response } = arrangeableJob(params.id);
   if (response) return response;
   const saved = await readArrangement(job.id);
-  return json({ jobId: job.id, site: siteOf(job.inputUrl), savedAt: saved.savedAt, products: arrangementRows(job.products, saved.rows) });
+  return json({ jobId: job.id, site: siteOf(job.inputUrl), savedAt: saved.savedAt, products: arrangementRows(job.products, saved) });
 }
 
 const MAX_SCAN_PRODUCTS = 25;
@@ -527,13 +530,31 @@ export async function findSizePhotos({ params, body }) {
   return json(await scanProducts(job.id, productsForScan(arrangementRows(job.products, {}), keys)));
 }
 
+/** Stores a photo the user picked; it joins a product's row when the page places it there. */
+export async function addPhoto({ params, body }) {
+  const { job, response } = arrangeableJob(params.id);
+  if (response) return response;
+  const { url, error } = await saveUpload(job.id, body?.bytes);
+  return error ? fail(400, error) : json({ url });
+}
+
+export async function getPhoto({ params }) {
+  const { job, response } = arrangeableJob(params.id);
+  if (response) return response;
+  const bytes = await readUpload(job.id, params.name);
+  if (!bytes) return fail(404, 'Photo not found.');
+  return new Response(bytes, {
+    headers: { 'Content-Type': uploadType(params.name), 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=31536000, immutable' },
+  });
+}
+
 /** Replaces the saved order. Only the rows that differ from the site are sent and stored. */
 export async function saveArrangement({ params, body }) {
   const { job, response } = arrangeableJob(params.id);
   if (response) return response;
-  const { rows, error } = orderToUrls(job.products, body?.order);
-  if (error) return fail(400, error);
-  return json({ ok: true, savedAt: await writeArrangement(job.id, rows) });
+  const arrangement = orderToUrls(job.products, body?.order, job.id);
+  if (arrangement.error) return fail(400, arrangement.error);
+  return json({ ok: true, savedAt: await writeArrangement(job.id, arrangement) });
 }
 
 /**
@@ -543,15 +564,15 @@ export async function saveArrangement({ params, body }) {
 export function downloadArrangement({ params, body, signal }) {
   const { job, response } = arrangeableJob(params.id);
   if (response) return response;
-  const { rows, error } = orderToUrls(job.products, body?.order ?? {});
-  if (error) return fail(400, error);
+  const arrangement = orderToUrls(job.products, body?.order ?? {}, job.id);
+  if (arrangement.error) return fail(400, arrangement.error);
   const folderMode = parseFolderMode(body?.folder);
   if (folderMode === 'invalid') return fail(400, 'folder must be "sku" or "title".');
   if (isMediaExportInProgress(job.id)) return fail(409, 'A download for this job is already running. Wait for it to finish.');
 
   const asJpg = body?.format !== 'original';
   const conversion = parseConversion(asJpg ? { format: 'jpg', quality: '92' } : {});
-  const arranged = { id: job.id, inputUrl: job.inputUrl, products: applyArrangement(job.products, rows) };
+  const arranged = { id: job.id, inputUrl: job.inputUrl, products: applyArrangement(job.products, arrangement) };
   if (planMediaTasks(arranged, null, folderMode).length === 0) return fail(400, 'This job has no photos.');
 
   const out = new PassThrough();

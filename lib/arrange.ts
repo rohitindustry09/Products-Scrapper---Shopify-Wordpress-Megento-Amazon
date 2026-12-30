@@ -5,6 +5,8 @@ export type Orders = Record<string, number[]>;
 
 export interface Change {
   key: string;
+  /** How many photos the site has: a row equal to 0..site-1 is untouched and not stored. */
+  site: number;
   before: number[];
   after: number[];
 }
@@ -30,16 +32,16 @@ export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
 }
 
 const sameList = (a: readonly number[], b: readonly number[]): boolean => a.length === b.length && a.every((value, i) => value === b[i]);
-const isSiteOrder = (order: readonly number[]): boolean => order.every((value, i) => value === i);
+const isSiteOrder = (order: readonly number[], site: number): boolean => order.length === site && order.every((value, i) => value === i);
 
-function withOrder(orders: Orders, key: string, order: number[]): Orders {
-  if (!isSiteOrder(order)) return { ...orders, [key]: order };
+function withOrder(orders: Orders, key: string, order: number[], site: number): Orders {
+  if (!isSiteOrder(order, site)) return { ...orders, [key]: order };
   const { [key]: _removed, ...rest } = orders;
   return rest;
 }
 
 const apply = (orders: Orders, changes: Change[], side: 'before' | 'after'): Orders =>
-  changes.reduce((result, change) => withOrder(result, change.key, change[side]), orders);
+  changes.reduce((result, change) => withOrder(result, change.key, change[side], change.site), orders);
 
 /** Applies one user action (one or many rows). A new action clears the redo stack. */
 export function commit(history: History, changes: Change[]): History {

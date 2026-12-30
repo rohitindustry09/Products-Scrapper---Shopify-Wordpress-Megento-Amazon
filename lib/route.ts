@@ -15,6 +15,24 @@ type HandlerName = {
 interface RouteOptions {
   /** Parse the request body as JSON (a missing or invalid body becomes `{}` and is rejected by the handler). */
   body?: boolean;
+  /** Read the body as an image file of at most this many bytes, into `body.bytes`. */
+  maxImageBytes?: number;
+}
+
+/**
+ * The raw file, or nothing if it is too big or not sent as an image. Requiring an image content type also means
+ * another website cannot post here: the browser would ask permission first, and none is given.
+ */
+async function readImage(request: Request, limit: number): Promise<Record<string, unknown>> {
+  if (!request.body || !(request.headers.get('content-type') ?? '').startsWith('image/')) return {};
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of request.body as unknown as AsyncIterable<Uint8Array>) {
+    size += chunk.length;
+    if (size > limit) return {};
+    chunks.push(chunk);
+  }
+  return { bytes: Buffer.concat(chunks) };
 }
 
 /** JSON, or a form post (fields as strings; an optional `payload` field holds JSON that is merged in). */
@@ -50,7 +68,8 @@ export function route(name: HandlerName, options: RouteOptions = {}) {
     const address = new URL(request.url);
     const done = module.trackRequest(`${request.method} ${address.pathname}`);
     try {
-      const body = options.body ? await readBody(request) : {};
+      const body = options.maxImageBytes ? await readImage(request, options.maxImageBytes)
+        : options.body ? await readBody(request) : {};
       return await handler({
         query: Object.fromEntries(address.searchParams),
         body,

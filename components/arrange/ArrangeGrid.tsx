@@ -41,6 +41,10 @@ type Props = {
   sizes: Record<string, number[]>;
   onMove: (key: string, from: number, to: number) => void;
   onReset: (key: string) => void;
+  /** Products with an upload under way. */
+  adding: ReadonlySet<string>;
+  onAdd: (key: string) => void;
+  onRemove: (key: string, slot: number) => void;
   onPreview: (key: string, slot: number) => void;
 };
 
@@ -48,7 +52,7 @@ type Props = {
  * The virtualised list of product rows. Row heights are computed (not measured), so only rows near the screen exist
  * in the page however many products there are. Dragging is pointer based and can never leave its own row.
  */
-export function ArrangeGrid({ rows, orders, sizes, onMove, onReset, onPreview }: Props) {
+export function ArrangeGrid({ rows, orders, sizes, adding, onAdd, onRemove, onMove, onReset, onPreview }: Props) {
   const list = useRef<HTMLDivElement>(null);
   const ghost = useRef<HTMLDivElement>(null);
   const press = useRef<Press | null>(null);
@@ -64,7 +68,8 @@ export function ArrangeGrid({ rows, orders, sizes, onMove, onReset, onPreview }:
   const labelWidth = narrow ? 80 : 132;
   // row padding (12 each side) + the label column + the space between them
   const columns = Math.max(1, Math.floor((width - labelWidth - 36 + GAP) / cell));
-  const offsets = useMemo(() => rowOffsets(rows.map((r) => r.product.images.length), columns, cell, 36 - GAP, 168), [rows, columns, cell]);
+  // one extra cell per row for the "Add photo" card
+  const offsets = useMemo(() => rowOffsets(rows.map((r) => (orders[r.product.key]?.length ?? r.product.siteCount) + 1), columns, cell, 36 - GAP, 168), [rows, orders, columns, cell]);
 
   useLayoutEffect(() => {
     const node = list.current;
@@ -115,11 +120,11 @@ export function ArrangeGrid({ rows, orders, sizes, onMove, onReset, onPreview }:
     const row = rows[current.index];
     if (!strip || !row) return;
     const box = strip.getBoundingClientRect();
-    const to = slotAt(x - box.left, y - box.top, columns, cell, row.product.images.length);
+    const to = slotAt(x - box.left, y - box.top, columns, cell, orders[current.key]?.length ?? row.product.siteCount);
     if (to === current.to) return;
     dragRef.current = { ...current, to };
     setDrag(dragRef.current);
-  }, [rows, columns, cell, tile]);
+  }, [rows, orders, columns, cell, tile]);
 
   const endPress = useCallback(() => {
     if (press.current) window.clearTimeout(press.current.timer);
@@ -171,7 +176,7 @@ export function ArrangeGrid({ rows, orders, sizes, onMove, onReset, onPreview }:
     if (!element || !key) return null;
     const index = rows.findIndex((r) => r.product.key === key);
     const slot = Number(element.dataset.slot);
-    const siteIndex = (orders[key] ?? siteOrder(rows[index].product.images.length))[slot];
+    const siteIndex = (orders[key] ?? siteOrder(rows[index].product.siteCount))[slot];
     return { key, index, slot, src: rows[index].product.images[siteIndex] };
   };
 
@@ -211,6 +216,17 @@ export function ArrangeGrid({ rows, orders, sizes, onMove, onReset, onPreview }:
       onReset(reset.dataset.reset);
       return;
     }
+    const add = target.closest<HTMLElement>('[data-add]');
+    if (add?.dataset.add) {
+      onAdd(add.dataset.add);
+      return;
+    }
+    const bin = target.closest<HTMLElement>('[data-delete]');
+    const binKey = bin?.closest<HTMLElement>('[data-row]')?.dataset.row;
+    if (bin && binKey) {
+      onRemove(binKey, Number(bin.dataset.delete));
+      return;
+    }
     const eye = target.closest<HTMLElement>('[data-preview]');
     const key = eye?.closest<HTMLElement>('[data-row]')?.dataset.row;
     if (eye && key) onPreview(key, Number(eye.dataset.preview));
@@ -225,7 +241,12 @@ export function ArrangeGrid({ rows, orders, sizes, onMove, onReset, onPreview }:
       onPreview(hit.key, hit.slot);
       return;
     }
-    const count = rows[hit.index].product.images.length;
+    if (event.key === 'Delete') {
+      event.preventDefault();
+      onRemove(hit.key, hit.slot);
+      return;
+    }
+    const count = orders[hit.key]?.length ?? rows[hit.index].product.siteCount;
     const moves: Record<string, number> = { ArrowLeft: hit.slot - 1, ArrowRight: hit.slot + 1, ArrowUp: hit.slot - columns, ArrowDown: hit.slot + columns, Home: 0, End: count - 1 };
     const to = moves[event.key];
     if (to === undefined) return;
@@ -269,6 +290,7 @@ export function ArrangeGrid({ rows, orders, sizes, onMove, onReset, onPreview }:
               tile={tile}
               order={orders[product.key]}
               sizes={sizes[product.key]}
+              adding={adding.has(product.key)}
               dragFrom={active ? drag.from : null}
               dragTo={active ? drag.to : null}
             />
